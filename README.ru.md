@@ -35,7 +35,7 @@
 - **Графическое меню настроек** прямо на экране ТВ:
   - **IP приставки Android** и **Порт сервиса** (по умолчанию `41230`)
   - Выбор целевого входа **HDMI 1–4** (по умолчанию `HDMI 3`)
-  - **Скорость курсора** (`50` / `75` / `105`)
+  - **Скорость курсора** (`15` / `25` / `30`)
   - **Язык интерфейса** (`Авто (язык ТВ)` / `English` / `Русский` / `Українська`)
   - Переключатель **Автозахват при возврате на HDMI** (автоматически возвращает управление при обратном переключении на HDMI)
   - Переключатель **Автозапуск с телевизором** (`ActivityManager` + `/var/lib/webosbrew/init.d/95-magicremote-bridge`)
@@ -110,7 +110,7 @@ python deploy.py --android-ip 192.168.1.4 --tv-ip 192.168.1.5
 3. **webOS IPK:** `python webos-tv/pack_ipk.py`
 
 ### Релизы на GitHub
-При пуше тега вида `v0.0.2` (`git tag v0.0.2 && git push origin v0.0.2`) workflow [.github/workflows/release.yml](.github/workflows/release.yml) автоматически соберёт и прикрепит к релизу готовые `MagicRemoteBridge.apk`, `com.magicremote.bridge_*.ipk`, `repo.json` и `sha256sums`.
+При пуше тега вида `v0.0.3` (`git tag v0.0.3 && git push origin v0.0.3`) workflow [.github/workflows/release.yml](.github/workflows/release.yml) автоматически соберёт и прикрепит к релизу готовые `MagicRemoteBridge.apk`, `com.magicremote.bridge_*.ipk`, `repo.json` и `sha256sums`.
 
 ---
 

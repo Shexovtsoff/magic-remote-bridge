@@ -35,7 +35,7 @@ Control an **Android TV** box over your local network with an **LG Magic Remote*
 - **On-TV Settings Card:**
   - **Android TV IP** & **Service Port** (default `41230`)
   - Target **HDMI 1–4** input (default `HDMI 3`)
-  - **Cursor Speed** (`50` / `75` / `105`)
+  - **Cursor Speed** (`15` / `25` / `30`)
   - **Language** (`Auto (System)` / `English` / `Русский` / `Українська`)
   - **Re-grab on HDMI return** toggle (automatically reopens transparent overlay when switching back to the configured HDMI)
   - **Start on TV boot** toggle (`ActivityManager` + `/var/lib/webosbrew/init.d/95-magicremote-bridge`)
@@ -110,7 +110,7 @@ Options: `--skip-android`, `--skip-tv`, `--tv-user`, `--tv-pass`, `--adb`.
 3. **webOS IPK:** `python webos-tv/pack_ipk.py`
 
 ### GitHub Releases
-Pushing a version tag (e.g. `git tag v0.0.2 && git push origin v0.0.2`) triggers [.github/workflows/release.yml](.github/workflows/release.yml) to build and attach `MagicRemoteBridge.apk`, `com.magicremote.bridge_*.ipk`, `repo.json`, and `sha256sums` to a GitHub Release automatically.
+Pushing a version tag (e.g. `git tag v0.0.3 && git push origin v0.0.3`) triggers [.github/workflows/release.yml](.github/workflows/release.yml) to build and attach `MagicRemoteBridge.apk`, `com.magicremote.bridge_*.ipk`, `repo.json`, and `sha256sums` to a GitHub Release automatically.
 
 ---
 

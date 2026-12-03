@@ -7,7 +7,7 @@
 	"largeIcon": "largeIcon.png",
 	"type": "web",
 	"vendor": "MagicRemoteBridge",
-	"version": "0.0.2",
+	"version": "0.0.3",
 	"iconColor": "#1E2229",
 	"appDescription": "Magic Remote to Android TV Bridge",
 	"appDescriptionLong": "Forwards LG Magic Remote pointer, scroll, and keyboard (EN/RU/UK) over WebSocket to Android TV",
@@ -16,5 +16,6 @@
 	"transparent": true,
 	"defaultWindowType": "floating",
 	"noSplashOnLaunch": true,
+	"spinnerOnLaunch": false,
 	"supportGIP": true
 }

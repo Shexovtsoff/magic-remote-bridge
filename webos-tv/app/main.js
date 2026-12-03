@@ -24,7 +24,7 @@
 		androidPort: 41230,
 		inputAppId: "com.webos.app.hdmi3",
 		longClickMs: 1200,
-		gyroSensitivity: 75,
+		gyroSensitivity: 25,
 		gyroDeadzone: 0.04,
 		autoRegrab: true,
 		bootAutostart: false,
@@ -41,9 +41,9 @@
 			lblSens: "Cursor Speed",
 			lblLang: "Language",
 			optLangAuto: "Auto (System)",
-			optSens50: "Smooth (50)",
-			optSens75: "Standard (75)",
-			optSens105: "Fast (105)",
+			optSens15: "Smooth (15)",
+			optSens25: "Standard (25)",
+			optSens30: "Fast (30)",
 			lblAutoRegrab: "Re-grab on HDMI return",
 			lblBootAutostart: "Start on TV boot",
 			regrabOn: "Enabled (returns on HDMI switch)",
@@ -70,9 +70,9 @@
 			lblSens: "Скорость курсора",
 			lblLang: "Язык интерфейса",
 			optLangAuto: "Авто (язык ТВ)",
-			optSens50: "Плавно (50)",
-			optSens75: "Стандарт (75)",
-			optSens105: "Быстро (105)",
+			optSens15: "Плавно (15)",
+			optSens25: "Стандарт (25)",
+			optSens30: "Быстро (30)",
 			lblAutoRegrab: "Автозахват при возврате на HDMI",
 			lblBootAutostart: "Автозапуск с телевизором",
 			regrabOn: "Включён (вернётся при переходе на HDMI)",
@@ -99,9 +99,9 @@
 			lblSens: "Швидкість курсора",
 			lblLang: "Мова інтерфейсу",
 			optLangAuto: "Авто (мова ТБ)",
-			optSens50: "Плавно (50)",
-			optSens75: "Стандарт (75)",
-			optSens105: "Швидко (105)",
+			optSens15: "Плавно (15)",
+			optSens25: "Стандарт (25)",
+			optSens30: "Швидко (30)",
 			lblAutoRegrab: "Автозахоплення при поверненні на HDMI",
 			lblBootAutostart: "Автозапуск із телевізором",
 			regrabOn: "Увімкнено (повернеться на HDMI)",
@@ -155,9 +155,9 @@
 	var deLblSens = document.getElementById("lblSens");
 	var deLblLang = document.getElementById("lblLang");
 	var deOptLangAuto = document.getElementById("optLangAuto");
-	var deOptSens50 = document.getElementById("optSens50");
-	var deOptSens75 = document.getElementById("optSens75");
-	var deOptSens105 = document.getElementById("optSens105");
+	var deOptSens15 = document.getElementById("optSens15");
+	var deOptSens25 = document.getElementById("optSens25");
+	var deOptSens30 = document.getElementById("optSens30");
 	var deLblAutoRegrab = document.getElementById("lblAutoRegrab");
 	var deLblBootAutostart = document.getElementById("lblBootAutostart");
 	var deHintText = document.getElementById("hintText");
@@ -573,9 +573,9 @@
 		deLblSens.textContent = s.lblSens;
 		deLblLang.textContent = s.lblLang;
 		deOptLangAuto.textContent = s.optLangAuto;
-		deOptSens50.textContent = s.optSens50;
-		deOptSens75.textContent = s.optSens75;
-		deOptSens105.textContent = s.optSens105;
+		deOptSens15.textContent = s.optSens15;
+		deOptSens25.textContent = s.optSens25;
+		deOptSens30.textContent = s.optSens30;
 		deLblAutoRegrab.textContent = s.lblAutoRegrab;
 		deLblBootAutostart.textContent = s.lblBootAutostart;
 		deHintText.textContent = s.hint;
@@ -658,16 +658,13 @@
 	function startOverlay(switchInput) {
 		deSettingsOverlay.style.display = "none";
 		overlayMode = true;
-		watchExit = false;
-		exitGraceUntil = Date.now() + 2500;
+		watchExit = !switchInput;
+		exitGraceUntil = Date.now() + (switchInput ? 2200 : 800);
 
 		subscribeSensor();
 		openSocket();
 
 		if (!switchInput) {
-			setTimeout(function () {
-				watchExit = true;
-			}, 500);
 			return;
 		}
 
@@ -917,6 +914,41 @@
 		return {};
 	}
 
+	function normalizeSensitivity(val) {
+		var n = parseInt(val, 10);
+		if (n === 15 || n === 25 || n === 30) {
+			return n;
+		}
+		if (n === 50) {
+			return 15;
+		}
+		if (n === 105) {
+			return 30;
+		}
+		if (n > 0 && n <= 35) {
+			return n;
+		}
+		return 25;
+	}
+
+	function loadSavedConfigSync() {
+		var hasSaved = false;
+		try {
+			var saved = localStorage.getItem(STORAGE_KEY);
+			if (saved) {
+				var sp = JSON.parse(saved);
+				for (var sk in sp) {
+					if (Object.prototype.hasOwnProperty.call(sp, sk)) {
+						cfg[sk] = sp[sk];
+					}
+				}
+				hasSaved = true;
+			}
+		} catch (e) {}
+		cfg.gyroSensitivity = normalizeSensitivity(cfg.gyroSensitivity);
+		return hasSaved;
+	}
+
 	function loadConfig(cb) {
 		var xhr = new XMLHttpRequest();
 		xhr.onload = function () {
@@ -928,36 +960,50 @@
 					}
 				}
 			} catch (e) {}
-			try {
-				var saved = localStorage.getItem(STORAGE_KEY);
-				if (saved) {
-					var sp = JSON.parse(saved);
-					for (var sk in sp) {
-						if (Object.prototype.hasOwnProperty.call(sp, sk)) {
-							cfg[sk] = sp[sk];
-						}
-					}
-				}
-			} catch (e) {}
+			loadSavedConfigSync();
 			cb();
 		};
-		xhr.onerror = function () { cb(); };
+		xhr.onerror = function () {
+			loadSavedConfigSync();
+			cb();
+		};
 		xhr.open("GET", APP_ROOT + "config.json", true);
 		xhr.send(null);
 	}
 
 	function init() {
 		var lp = getLaunchParams();
+		var hasSaved = loadSavedConfigSync();
+		bindEvents();
+		subscribeServiceClose();
+
+		webOS.service.request("luna://com.webos.service.tv.systemproperty", {
+			method: "getSystemInfo",
+			parameters: { keys: ["sdkVersion"] },
+			onSuccess: function (res) {
+				if (res && res.sdkVersion) {
+					sdkMajor = parseInt(res.sdkVersion.split(".")[0], 10) || 5;
+				}
+			}
+		});
+
 		if (lp.autoOverlay) {
 			deSettingsOverlay.style.display = "none";
-		} else {
-			deSettingsOverlay.style.display = "flex";
+			startOverlay(false);
+			if (!hasSaved) {
+				loadConfig(function () {});
+			}
+			return;
 		}
+
+		deSettingsOverlay.style.display = "flex";
+		applyConfigToUi();
+		deBtnStart.focus();
 
 		loadConfig(function () {
 			applyConfigToUi();
-			bindEvents();
-			subscribeServiceClose();
+			checkAndroidHealth();
+			deBtnStart.focus();
 
 			webOS.service.request("luna://com.webos.settingsservice", {
 				method: "getSystemSettings",
@@ -975,32 +1021,16 @@
 				}
 			});
 
-			webOS.service.request("luna://com.webos.service.tv.systemproperty", {
-				method: "getSystemInfo",
-				parameters: { keys: ["sdkVersion"] },
-				onSuccess: function (res) {
-					if (res && res.sdkVersion) {
-						sdkMajor = parseInt(res.sdkVersion.split(".")[0], 10) || 5;
+			webOS.service.request(SERVICE_URI, {
+				method: "getStatus",
+				parameters: {},
+				onSuccess: function (st) {
+					if (st && typeof st.bootAutostart === "boolean") {
+						cfg.bootAutostart = st.bootAutostart;
+						renderAutoRegrabUi();
 					}
 				}
 			});
-
-			if (lp.autoOverlay) {
-				startOverlay(false);
-			} else {
-				webOS.service.request(SERVICE_URI, {
-					method: "getStatus",
-					parameters: {},
-					onSuccess: function (st) {
-						if (st && typeof st.bootAutostart === "boolean") {
-							cfg.bootAutostart = st.bootAutostart;
-							renderAutoRegrabUi();
-						}
-					}
-				});
-				checkAndroidHealth();
-				deBtnStart.focus();
-			}
 		});
 	}
 

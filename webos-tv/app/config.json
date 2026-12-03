@@ -4,7 +4,7 @@
 	"inputId": "HDMI_3",
 	"inputAppId": "com.webos.app.hdmi3",
 	"longClickMs": 1200,
-	"gyroSensitivity": 75,
+	"gyroSensitivity": 25,
 	"gyroDeadzone": 0.04,
 	"overlay": true,
 	"debug": false
