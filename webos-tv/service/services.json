@@ -1,0 +1,8 @@
+{
+	"id": "com.magicremote.bridge.service",
+	"services": [
+		{
+			"name": "com.magicremote.bridge.service"
+		}
+	]
+}

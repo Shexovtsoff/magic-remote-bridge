@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="utf-8" />
+	<title>Magic Remote Bridge</title>
+	<style type="text/css">
+		* {
+			box-sizing: border-box;
+			font-family: sans-serif;
+		}
+		html, body {
+			margin: 0;
+			padding: 0;
+			width: 100%;
+			height: 100%;
+			background: transparent;
+			overflow: hidden;
+		}
+		.screen {
+			position: fixed;
+			top: 0;
+			left: 0;
+			width: 100%;
+			height: 100%;
+			pointer-events: none;
+		}
+		#capture {
+			pointer-events: auto;
+			width: 100%;
+			height: 100%;
+		}
+		#keyboard {
+			opacity: 0;
+			position: fixed;
+			top: -100px;
+			left: -100px;
+		}
+		#settingsOverlay {
+			position: fixed;
+			top: 0;
+			left: 0;
+			width: 100%;
+			height: 100%;
+			background: rgba(15, 23, 42, 0.86);
+			display: none;
+			align-items: center;
+			justify-content: center;
+			pointer-events: auto;
+		}
+		#settingsCard {
+			width: 820px;
+			background: #1e293b;
+			color: #f8fafc;
+			border: 2px solid #334155;
+			border-radius: 18px;
+			padding: 34px 40px;
+			box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+		}
+		.header {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			margin-bottom: 22px;
+		}
+		.title {
+			font-size: 34px;
+			font-weight: 700;
+		}
+		.badge {
+			font-size: 20px;
+			padding: 8px 16px;
+			border-radius: 999px;
+			background: #334155;
+			color: #e2e8f0;
+		}
+		.badge.ok {
+			background: #14532d;
+			color: #86efac;
+		}
+		.badge.err {
+			background: #7f1d1d;
+			color: #fca5a5;
+		}
+		.row {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			margin-bottom: 14px;
+		}
+		.row label {
+			font-size: 23px;
+			color: #cbd5e1;
+			width: 46%;
+		}
+		.row input[type="text"],
+		.row input[type="number"],
+		.row select {
+			width: 52%;
+			font-size: 23px;
+			padding: 11px 16px;
+			border-radius: 10px;
+			border: 2px solid #475569;
+			background: #0f172a;
+			color: #f8fafc;
+			outline: none;
+		}
+		.row input:focus,
+		.row select:focus,
+		.toggleBtn:focus {
+			border-color: #38bdf8;
+		}
+		.toggleBtn {
+			width: 52%;
+			font-size: 22px;
+			font-weight: 600;
+			padding: 11px 16px;
+			border-radius: 10px;
+			border: 2px solid #475569;
+			background: #0f172a;
+			color: #f8fafc;
+			text-align: left;
+			cursor: pointer;
+			outline: none;
+		}
+		.toggleBtn.on {
+			background: #14532d;
+			border-color: #22c55e;
+			color: #dcfce7;
+		}
+		.hint {
+			font-size: 19px;
+			color: #94a3b8;
+			margin: 10px 0 24px 0;
+			line-height: 1.4;
+		}
+		.actions {
+			display: flex;
+			justify-content: flex-end;
+			flex-wrap: wrap;
+		}
+		.actions button {
+			font-size: 22px;
+			font-weight: 600;
+			padding: 13px 22px;
+			margin-left: 12px;
+			border-radius: 12px;
+			border: 2px solid transparent;
+			cursor: pointer;
+			outline: none;
+		}
+		.actions button:focus {
+			border-color: #ffffff;
+		}
+		.btn-primary {
+			background: #2563eb;
+			color: #ffffff;
+		}
+		.btn-secondary {
+			background: #334155;
+			color: #f1f5f9;
+		}
+		.btn-danger {
+			background: #7f1d1d;
+			color: #fee2e2;
+		}
+		#toast {
+			position: fixed;
+			left: 50%;
+			bottom: 36px;
+			transform: translateX(-50%);
+			background: rgba(15, 23, 42, 0.92);
+			color: #f8fafc;
+			padding: 14px 24px;
+			border-radius: 10px;
+			font-size: 22px;
+			display: none;
+			pointer-events: none;
+		}
+	</style>
+</head>
+<body>
+	<input id="keyboard" type="text" />
+	<div class="screen"><div id="capture"></div></div>
+
+	<div id="settingsOverlay">
+		<div id="settingsCard">
+			<div class="header">
+				<div id="titleText" class="title">Magic Remote Bridge</div>
+				<div id="statusBadge" class="badge">...</div>
+			</div>
+
+			<div class="row">
+				<label id="lblIp" for="ipInput">Android TV IP</label>
+				<input id="ipInput" type="text" value="192.168.1.4" />
+			</div>
+			<div class="row">
+				<label id="lblPort" for="portInput">Service Port</label>
+				<input id="portInput" type="number" value="41230" />
+			</div>
+			<div class="row">
+				<label id="lblHdmi" for="hdmiSelect">HDMI Input</label>
+				<select id="hdmiSelect">
+					<option value="com.webos.app.hdmi1">HDMI 1</option>
+					<option value="com.webos.app.hdmi2">HDMI 2</option>
+					<option value="com.webos.app.hdmi3">HDMI 3</option>
+					<option value="com.webos.app.hdmi4">HDMI 4</option>
+				</select>
+			</div>
+			<div class="row">
+				<label id="lblSens" for="sensSelect">Cursor Speed</label>
+				<select id="sensSelect">
+					<option id="optSens50" value="50">Smooth (50)</option>
+					<option id="optSens75" value="75">Standard (75)</option>
+					<option id="optSens105" value="105">Fast (105)</option>
+				</select>
+			</div>
+			<div class="row">
+				<label id="lblLang" for="langSelect">Language</label>
+				<select id="langSelect">
+					<option id="optLangAuto" value="auto">Auto (System)</option>
+					<option value="en">English</option>
+					<option value="ru">Русский</option>
+					<option value="uk">Українська</option>
+				</select>
+			</div>
+			<div class="row">
+				<label id="lblAutoRegrab" for="btnAutoRegrab">Auto-regrab on HDMI return</label>
+				<button id="btnAutoRegrab" class="toggleBtn on" type="button"></button>
+			</div>
+			<div class="row">
+				<label id="lblBootAutostart" for="btnBootAutostart">Start on TV boot</label>
+				<button id="btnBootAutostart" class="toggleBtn" type="button"></button>
+			</div>
+
+			<div id="hintText" class="hint"></div>
+
+			<div class="actions">
+				<button id="btnCheck" class="btn-secondary">Check</button>
+				<button id="btnStopAll" class="btn-danger">Disable &amp; Exit</button>
+				<button id="btnStart" class="btn-primary">Start</button>
+			</div>
+		</div>
+	</div>
+
+	<div id="toast"></div>
+
+	<script type="text/javascript" src="webOSTVjs-1.2.13/webOSTV.js" charset="utf-8"></script>
+	<script type="text/javascript" src="main.js" charset="utf-8"></script>
+</body>
+</html>

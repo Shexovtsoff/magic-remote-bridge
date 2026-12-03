@@ -1,0 +1,5 @@
+{
+	"name": "com.magicremote.bridge.service",
+	"version": "0.0.2",
+	"main": "service.js"
+}

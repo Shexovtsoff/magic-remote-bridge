@@ -1,0 +1,73 @@
+name: Build & Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.21'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Ensure Android SDK Build-Tools & Platform
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "Preinstalled SDK dir: $SDK"
+          ls -la "$SDK" "$SDK/build-tools" "$SDK/platforms" 2>/dev/null || true
+          if [ -z "$(ls -A "$SDK/build-tools" 2>/dev/null)" ] || [ -z "$(ls -A "$SDK/platforms" 2>/dev/null)" ]; then
+            SDKMGR="$(command -v sdkmanager || find "$SDK" -name sdkmanager -type f 2>/dev/null | head -n 1)"
+            if [ -n "$SDKMGR" ]; then
+              yes | "$SDKMGR" --sdk_root="$SDK" --licenses >/dev/null || true
+              yes | "$SDKMGR" --sdk_root="$SDK" "build-tools;34.0.0" "platforms;android-34"
+            fi
+          fi
+
+      - name: Test and cross-compile Go daemon (arm + arm64)
+        working-directory: android-daemon
+        run: |
+          go test -v ./...
+          mkdir -p ../android-app/app/src/main/jniLibs/armeabi-v7a ../android-app/app/src/main/jniLibs/arm64-v8a
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -ldflags="-s -w" -o ../android-app/app/src/main/jniLibs/armeabi-v7a/libmagicremotebridge.so .
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="-s -w" -o ../android-app/app/src/main/jniLibs/arm64-v8a/libmagicremotebridge.so .
+
+      - name: Build Android TV APK
+        run: python android-app/build_apk.py
+
+      - name: Build webOS IPK
+        run: python webos-tv/pack_ipk.py
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: magic-remote-bridge-builds
+          path: |
+            android-app/MagicRemoteBridge.apk
+            webos-tv/*.ipk
+
+      - name: Publish GitHub Release on tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            android-app/MagicRemoteBridge.apk
+            webos-tv/*.ipk

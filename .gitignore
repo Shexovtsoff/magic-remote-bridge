@@ -1,0 +1,21 @@
+# Build artifacts
+*.apk
+*.idsig
+*.ipk
+*.keystore
+*.jks
+.askpass_tmp.cmd
+__pycache__/
+*.pyc
+
+# Android build outputs & generated native libs
+android-app/build_out/
+android-app/.gradle/
+android-app/build/
+android-app/app/build/
+android-app/local.properties
+android-app/app/src/main/jniLibs/
+
+# Go build binary
+android-daemon/magicremoted
+android-daemon/magicremotebridge

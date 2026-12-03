@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Magic Remote Bridge</string>
+    <string name="channel_name">Magic Remote Bridge</string>
+    <string name="channel_desc">LG Magic Remote background input receiver</string>
+    <string name="notif_initializing">Starting receiver…</string>
+    <string name="notif_active_port">Active on port %1$d (/dev/uinput)</string>
+    <string name="subtitle">Package: com.magicremote.bridge  •  /dev/uinput + UTF-8 (EN / RU / UK / 123)</string>
+    <string name="status_checking">Status: checking…</string>
+    <string name="status_running">Status: Running (/dev/uinput, port %1$d)</string>
+    <string name="status_stopped">Status: Stopped (configured port %1$d)</string>
+    <string name="endpoints_fmt">WebSocket: ws://%1$s:%2$d   |   Status: http://%1$s:%2$d/</string>
+    <string name="tv_disconnected">disconnected</string>
+    <string name="stats_fmt">TV: %1$s   •   packets: %2$d</string>
+    <string name="stats_unicode_suffix">   •   UTF-8 input: active</string>
+    <string name="port_label">Connection port (WebSocket / HTTP, default 41230):</string>
+    <string name="btn_apply_port">Save port and apply</string>
+    <string name="btn_start">Start</string>
+    <string name="btn_stop">Stop</string>
+    <string name="btn_autostart_on">Autostart: ON</string>
+    <string name="btn_autostart_off">Autostart: OFF</string>
+    <string name="btn_lang_auto">Language: Auto (System)</string>
+    <string name="btn_lang_en">Language: English</string>
+    <string name="btn_lang_ru">Language: Русский</string>
+    <string name="btn_lang_uk">Language: Українська</string>
+    <string name="toast_invalid_port">Enter a port between 1024 and 65535</string>
+    <string name="toast_port_applied">Port %1$d applied, service restarted</string>
+    <string name="test_input_hint">Input test field: press Blue button on LG TV and type (EN / RU / UK / 123)</string>
+</resources>

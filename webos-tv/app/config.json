@@ -1,0 +1,11 @@
+{
+	"androidIp": "192.168.1.4",
+	"androidPort": 41230,
+	"inputId": "HDMI_3",
+	"inputAppId": "com.webos.app.hdmi3",
+	"longClickMs": 1200,
+	"gyroSensitivity": 75,
+	"gyroDeadzone": 0.04,
+	"overlay": true,
+	"debug": false
+}
