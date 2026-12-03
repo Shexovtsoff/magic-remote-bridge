@@ -110,7 +110,7 @@ Options: `--skip-android`, `--skip-tv`, `--tv-user`, `--tv-pass`, `--adb`.
 3. **webOS IPK:** `python webos-tv/pack_ipk.py`
 
 ### GitHub Releases
-Pushing a version tag (e.g. `git tag v0.0.3 && git push origin v0.0.3`) triggers [.github/workflows/release.yml](.github/workflows/release.yml) to build and attach `MagicRemoteBridge.apk`, `com.magicremote.bridge_*.ipk`, `repo.json`, and `sha256sums` to a GitHub Release automatically.
+Pushing a version tag (e.g. `git tag v0.0.4 && git push origin v0.0.4`) triggers [.github/workflows/release.yml](.github/workflows/release.yml) to build and attach `MagicRemoteBridge.apk`, `com.magicremote.bridge_*.ipk`, `repo.json`, and `sha256sums` to a GitHub Release automatically.
 
 ---
 

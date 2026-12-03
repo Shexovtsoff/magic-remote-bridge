@@ -28,6 +28,7 @@ var ssapTimer = null;
 var lastFgApp = "";
 var leftTargetInput = false;
 var relaunchLockUntil = 0;
+var deferredLaunchTimer = null;
 
 var closeSubscribers = {};
 
@@ -196,11 +197,36 @@ function stopSsap() {
 		clearTimeout(ssapTimer);
 		ssapTimer = null;
 	}
+	if (deferredLaunchTimer) {
+		clearTimeout(deferredLaunchTimer);
+		deferredLaunchTimer = null;
+	}
 	if (ssapSocket) {
 		var s = ssapSocket;
 		ssapSocket = null;
 		try { s.end(); } catch (e) {}
 	}
+}
+
+function triggerAutoLaunch() {
+	var now = Date.now();
+	if (now <= relaunchLockUntil) {
+		if (!deferredLaunchTimer) {
+			deferredLaunchTimer = setTimeout(function () {
+				deferredLaunchTimer = null;
+				if (state.watchEnabled && leftTargetInput && lastFgApp === state.inputAppId) {
+					triggerAutoLaunch();
+				}
+			}, Math.max(50, relaunchLockUntil - now + 20));
+		}
+		return;
+	}
+	leftTargetInput = false;
+	relaunchLockUntil = now + 700;
+	serService.call("luna://com.webos.applicationManager/launch", {
+		id: APP_ID,
+		params: { autoOverlay: true }
+	});
 }
 
 function startSsapIfNeeded() {
@@ -235,7 +261,7 @@ function connectSsap() {
 			ssapTimer = setTimeout(function () {
 				ssapTimer = null;
 				connectSsap();
-			}, 3000);
+			}, 1000);
 		}
 	});
 	req.end();
@@ -249,6 +275,8 @@ function connectSsap() {
 		soc.setTimeout(0);
 		soc.setNoDelay(true);
 
+		soc.on("error", function () {});
+
 		soc.on("close", function () {
 			if (ssapSocket === soc) {
 				ssapSocket = null;
@@ -257,7 +285,7 @@ function connectSsap() {
 				ssapTimer = setTimeout(function () {
 					ssapTimer = null;
 					connectSsap();
-				}, 3000);
+				}, 1000);
 			}
 		});
 
@@ -272,7 +300,7 @@ function connectSsap() {
 					return;
 				}
 				if (op === 0x8) {
-					ssapClientKey = null;
+					try { soc.end(); } catch (e) {}
 					return;
 				}
 				if (op !== 0x1) {
@@ -340,15 +368,14 @@ function handleSsapMessage(soc, msg) {
 		}
 
 		if (fgApp === state.inputAppId) {
-			if (leftTargetInput && Date.now() > relaunchLockUntil) {
-				leftTargetInput = false;
-				relaunchLockUntil = Date.now() + 2000;
-				serService.call("luna://com.webos.applicationManager/launch", {
-					id: APP_ID,
-					params: { autoOverlay: true }
-				});
+			if (leftTargetInput) {
+				triggerAutoLaunch();
 			}
 		} else if (fgApp !== APP_ID) {
+			if (deferredLaunchTimer) {
+				clearTimeout(deferredLaunchTimer);
+				deferredLaunchTimer = null;
+			}
 			leftTargetInput = true;
 			notifyCloseOverlays();
 		}

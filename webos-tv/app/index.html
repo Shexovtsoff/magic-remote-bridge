@@ -28,6 +28,9 @@
 			pointer-events: auto;
 			width: 100%;
 			height: 100%;
+			/* Non-zero alpha lets Blink emit firstFrameVisuallyCommitted at ~50ms
+			   instead of waiting for WebAppMgr's 10s fallback showWindow timer. */
+			background: rgba(0, 0, 0, 0.01);
 		}
 		#keyboard {
 			opacity: 0;

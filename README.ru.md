@@ -110,7 +110,7 @@ python deploy.py --android-ip 192.168.1.4 --tv-ip 192.168.1.5
 3. **webOS IPK:** `python webos-tv/pack_ipk.py`
 
 ### Релизы на GitHub
-При пуше тега вида `v0.0.3` (`git tag v0.0.3 && git push origin v0.0.3`) workflow [.github/workflows/release.yml](.github/workflows/release.yml) автоматически соберёт и прикрепит к релизу готовые `MagicRemoteBridge.apk`, `com.magicremote.bridge_*.ipk`, `repo.json` и `sha256sums`.
+При пуше тега вида `v0.0.4` (`git tag v0.0.4 && git push origin v0.0.4`) workflow [.github/workflows/release.yml](.github/workflows/release.yml) автоматически соберёт и прикрепит к релизу готовые `MagicRemoteBridge.apk`, `com.magicremote.bridge_*.ipk`, `repo.json` и `sha256sums`.
 
 ---
 

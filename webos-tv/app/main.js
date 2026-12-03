@@ -174,8 +174,10 @@
 	var overlayMode = false;
 	var watchExit = false;
 	var exitGraceUntil = 0;
+	var blurPaused = false;
+	var switchingInput = false;
 
-	var cursorLockCount = 1;
+	var lastCursorShown = null;
 	var socket = null;
 	var retryTimer = null;
 	var toastTimer = null;
@@ -266,20 +268,20 @@
 		}
 	}
 
-	function acquireCursorShow() {
-		if (cursorLockCount === 0) {
-			setNativeCursorHidden(false);
+	function syncNativeCursor() {
+		var show = !overlayMode ||
+			blurPaused ||
+			!socket ||
+			socket.readyState !== WebSocket.OPEN ||
+			document.activeElement === deKeyboard;
+		if (lastCursorShown !== show) {
+			lastCursorShown = show;
+			setNativeCursorHidden(!show);
 		}
-		cursorLockCount++;
 	}
 
-	function releaseCursorShow() {
-		if (cursorLockCount > 0) {
-			cursorLockCount--;
-		}
-		if (cursorLockCount === 0) {
-			setNativeCursorHidden(true);
-		}
+	function isCaptureActive() {
+		return overlayMode && !blurPaused && isAppVisible() && document.hasFocus();
 	}
 
 	function sendBytes(buf) {
@@ -395,10 +397,10 @@
 				if (res.subscribed === true) {
 					return;
 				}
-				if (!overlayMode || !isAppVisible() || !document.hasFocus()) {
+				if (!isCaptureActive()) {
 					return;
 				}
-				if (cursorLockCount === 0 && res.gyroscope && res.quaternion) {
+				if (document.activeElement !== deKeyboard && res.gyroscope && res.quaternion) {
 					var gx = res.gyroscope.x;
 					var gz = res.gyroscope.z;
 					var rho = Math.sqrt(gz * gz + gx * gx);
@@ -467,8 +469,8 @@
 				clearTimeout(retryTimer);
 				retryTimer = null;
 			}
-			releaseCursorShow();
-			if (isCursorVisible() && isAppVisible() && document.hasFocus()) {
+			syncNativeCursor();
+			if (!blurPaused && isCursorVisible() && isAppVisible() && document.hasFocus()) {
 				sendVisible(true);
 			}
 		};
@@ -478,14 +480,12 @@
 				return;
 			}
 			socket = null;
-			if (cursorLockCount === 0) {
-				acquireCursorShow();
-			}
-			if (overlayMode && !retryTimer && isAppVisible()) {
+			syncNativeCursor();
+			if (overlayMode && !retryTimer) {
 				retryTimer = setTimeout(function () {
 					retryTimer = null;
 					openSocket();
-				}, 3000);
+				}, 1000);
 			}
 		};
 
@@ -503,22 +503,67 @@
 		};
 	}
 
+	function releaseHeldPointerKeys() {
+		cancelLongClickTimer();
+		if (leftDownSent) {
+			leftDownSent = false;
+			sendKey(0x0001, false);
+		}
+		if (enterMappedToClick) {
+			enterMappedToClick = false;
+			sendKey(0x0001, false);
+		}
+	}
+
+	function pauseOverlay() {
+		if (!overlayMode || blurPaused) {
+			return;
+		}
+		// Keep WebSocket alive across transient system overlays (QuickSettings, Home bar)
+		// so closing them restores capture instantly and SAM never drops our window.
+		releaseHeldPointerKeys();
+		if (isCursorVisible()) {
+			sendVisible(false);
+		}
+		blurPaused = true;
+		pointerActive = false;
+		syncNativeCursor();
+	}
+
+	function resumeOverlay() {
+		if (!overlayMode) {
+			return;
+		}
+		blurPaused = false;
+		pointer.lastRoundX = pointer.roundX;
+		pointer.lastRoundY = pointer.roundY;
+		if (!socket || socket.readyState > WebSocket.OPEN) {
+			if (socket && socket.readyState > WebSocket.OPEN) {
+				socket = null;
+			}
+			openSocket();
+		}
+		subscribeSensor();
+		syncNativeCursor();
+		if (isCursorVisible() && isAppVisible() && document.hasFocus()) {
+			sendVisible(true);
+		}
+	}
+
 	function closeSocket() {
 		if (retryTimer) {
 			clearTimeout(retryTimer);
 			retryTimer = null;
 		}
 		if (socket) {
-			if (isAppVisible() && document.hasFocus() && isCursorVisible()) {
+			if (!blurPaused && isAppVisible() && document.hasFocus() && isCursorVisible()) {
 				sendVisible(false);
 			}
 			var s = socket;
 			socket = null;
 			s.close();
 		}
-		if (cursorLockCount === 0) {
-			acquireCursorShow();
-		}
+		syncNativeCursor();
 	}
 
 	function setServiceWatch(enabled, cb) {
@@ -538,10 +583,13 @@
 		if (!overlayMode) {
 			return;
 		}
+		releaseHeldPointerKeys();
+		blurPaused = false;
+		closeSocket();
 		overlayMode = false;
 		watchExit = false;
-		cancelLongClickTimer();
-		closeSocket();
+		switchingInput = false;
+		lastCursorShown = true;
 		setNativeCursorHidden(false);
 		window.close();
 	}
@@ -655,16 +703,38 @@
 		xhr.send(null);
 	}
 
+	function signalStageReady() {
+		try {
+			if (typeof webOSSystem !== "undefined" && webOSSystem.stageReady) {
+				webOSSystem.stageReady();
+			} else if (typeof PalmSystem !== "undefined" && PalmSystem.stageReady) {
+				PalmSystem.stageReady();
+			}
+		} catch (e) {}
+	}
+
 	function startOverlay(switchInput) {
 		deSettingsOverlay.style.display = "none";
 		overlayMode = true;
-		watchExit = !switchInput;
-		exitGraceUntil = Date.now() + (switchInput ? 2200 : 800);
+		blurPaused = false;
+		switchingInput = Boolean(switchInput);
+		watchExit = false;
+		exitGraceUntil = Date.now() + (switchInput ? 1800 : 800);
 
 		subscribeSensor();
 		openSocket();
+		syncNativeCursor();
+		signalStageReady();
 
 		if (!switchInput) {
+			if (socket && socket.readyState === WebSocket.OPEN && isCursorVisible() && isAppVisible() && document.hasFocus()) {
+				sendVisible(true);
+			}
+			setTimeout(function () {
+				if (overlayMode) {
+					watchExit = true;
+				}
+			}, 500);
 			return;
 		}
 
@@ -674,18 +744,23 @@
 			onSuccess: function () {
 				setTimeout(function () {
 					if (!overlayMode) {
+						switchingInput = false;
 						return;
 					}
 					webOS.service.request("luna://com.webos.applicationManager", {
 						method: "launch",
 						parameters: { id: APP_ID, params: { autoOverlay: true } }
 					});
+					switchingInput = false;
 					setTimeout(function () {
-						watchExit = true;
-					}, 600);
-				}, 700);
+						if (overlayMode) {
+							watchExit = true;
+						}
+					}, 500);
+				}, 450);
 			},
 			onFailure: function (err) {
+				switchingInput = false;
 				showToast(t().toastHdmiErr + (err && err.errorText ? err.errorText : ""));
 				watchExit = true;
 			}
@@ -754,13 +829,13 @@
 		deBtnStart.addEventListener("click", enterOverlayFromButton);
 
 		document.addEventListener("mousemove", function () {
-			if (overlayMode) {
+			if (isCaptureActive()) {
 				pointerActive = true;
 			}
 		});
 
 		document.addEventListener("mousedown", function () {
-			if (!overlayMode) {
+			if (!isCaptureActive()) {
 				return;
 			}
 			pointerActive = true;
@@ -770,7 +845,7 @@
 		});
 
 		document.addEventListener("mouseup", function () {
-			if (!overlayMode) {
+			if (!isCaptureActive()) {
 				return;
 			}
 			lastMouseClickAt = Date.now();
@@ -787,7 +862,7 @@
 		});
 
 		document.addEventListener("wheel", function (ev) {
-			if (!overlayMode) {
+			if (!isCaptureActive()) {
 				return;
 			}
 			sendWheel(Math.round(ev.deltaY));
@@ -797,6 +872,9 @@
 		document.addEventListener("keydown", function (ev) {
 			if (!overlayMode) {
 				handleSettingsKey(ev);
+				return;
+			}
+			if (!isCaptureActive()) {
 				return;
 			}
 			if (ev.keyCode >= 37 && ev.keyCode <= 40) {
@@ -816,7 +894,7 @@
 		});
 
 		document.addEventListener("keyup", function (ev) {
-			if (!overlayMode) {
+			if (!isCaptureActive()) {
 				return;
 			}
 			if (ev.keyCode === 13 && enterMappedToClick) {
@@ -838,24 +916,53 @@
 
 		deKeyboard.addEventListener("focus", function () {
 			if (overlayMode) {
-				acquireCursorShow();
+				syncNativeCursor();
 			}
 		});
 		deKeyboard.addEventListener("blur", function () {
 			if (overlayMode) {
-				releaseCursorShow();
+				syncNativeCursor();
 			}
 		});
 
 		document.addEventListener("visibilitychange", function () {
-			if (overlayMode && !isAppVisible() && (watchExit || Date.now() >= exitGraceUntil)) {
-				exitOverlay();
+			if (!overlayMode) {
+				return;
+			}
+			if (!isAppVisible()) {
+				pauseOverlay();
+				if (!watchExit || Date.now() < exitGraceUntil) {
+					return;
+				}
+				if (!cfg.autoRegrab) {
+					exitOverlay();
+					return;
+				}
+				webOS.service.request(SERVICE_URI, {
+					method: "getStatus",
+					parameters: {},
+					onSuccess: function (st) {
+						if (!overlayMode || isAppVisible()) {
+							return;
+						}
+						if (!st || !st.watchEnabled || !st.ssapPaired || st.lastFgApp !== cfg.inputAppId) {
+							exitOverlay();
+						}
+					},
+					onFailure: function () {
+						if (overlayMode && !isAppVisible()) {
+							exitOverlay();
+						}
+					}
+				});
+			} else if (document.hasFocus()) {
+				resumeOverlay();
 			}
 		});
 
 		window.addEventListener("focus", function () {
-			if (overlayMode && isCursorVisible()) {
-				sendVisible(true);
+			if (overlayMode) {
+				resumeOverlay();
 			}
 		});
 
@@ -863,13 +970,11 @@
 			if (!overlayMode || document.activeElement === deKeyboard) {
 				return;
 			}
-			if (watchExit || Date.now() >= exitGraceUntil) {
-				exitOverlay();
-			}
+			pauseOverlay();
 		});
 
 		document.addEventListener("cursorStateChange", function () {
-			if (overlayMode) {
+			if (isCaptureActive()) {
 				sendVisible(isCursorVisible());
 			}
 		});
@@ -879,9 +984,13 @@
 			if (params.autoOverlay) {
 				startOverlay(false);
 			} else {
+				releaseHeldPointerKeys();
+				blurPaused = false;
+				closeSocket();
 				overlayMode = false;
 				watchExit = false;
-				closeSocket();
+				switchingInput = false;
+				lastCursorShown = true;
 				setNativeCursorHidden(false);
 				deSettingsOverlay.style.display = "flex";
 				checkAndroidHealth();
@@ -895,7 +1004,7 @@
 			method: "close",
 			parameters: { subscribe: true },
 			onSuccess: function (res) {
-				if (res.subscribed === undefined && overlayMode && watchExit) {
+				if (res.subscribed === undefined && overlayMode && !switchingInput) {
 					exitOverlay();
 				}
 			}
@@ -999,6 +1108,7 @@
 		deSettingsOverlay.style.display = "flex";
 		applyConfigToUi();
 		deBtnStart.focus();
+		signalStageReady();
 
 		loadConfig(function () {
 			applyConfigToUi();
