@@ -91,7 +91,14 @@
 
 ## Сборка, установка и релизы в GitHub
 
-### Быстрая установка на оба устройства
+### Установка на ТВ через webOS Homebrew Channel
+Добавьте адрес репозитория в **Homebrew Channel → Настройки → Репозитории → Добавить репозиторий**:
+```text
+https://github.com/Shexovtsoff/magic-remote-bridge/releases/latest/download/repo.json
+```
+После этого **Magic Remote Bridge** можно устанавливать и обновлять прямо с пульта ТВ (а на приставку Android TV установите `MagicRemoteBridge.apk` из раздела [Releases](https://github.com/Shexovtsoff/magic-remote-bridge/releases/latest)).
+
+### Быстрая установка на оба устройства (с ПК)
 ```bash
 python deploy.py --android-ip 192.168.1.4 --tv-ip 192.168.1.5
 ```
@@ -103,7 +110,7 @@ python deploy.py --android-ip 192.168.1.4 --tv-ip 192.168.1.5
 3. **webOS IPK:** `python webos-tv/pack_ipk.py`
 
 ### Релизы на GitHub
-При пуше тега вида `v0.0.2` (`git tag v0.0.2 && git push origin v0.0.2`) workflow [.github/workflows/release.yml](.github/workflows/release.yml) автоматически соберёт и прикрепит к релизу готовые `MagicRemoteBridge.apk` и `com.magicremote.bridge_*.ipk`.
+При пуше тега вида `v0.0.2` (`git tag v0.0.2 && git push origin v0.0.2`) workflow [.github/workflows/release.yml](.github/workflows/release.yml) автоматически соберёт и прикрепит к релизу готовые `MagicRemoteBridge.apk`, `com.magicremote.bridge_*.ipk`, `repo.json` и `sha256sums`.
 
 ---
 

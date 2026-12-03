@@ -18,12 +18,13 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.21'
+          cache: false
 
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -32,8 +33,6 @@ jobs:
         run: |
           SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
-          echo "Preinstalled SDK dir: $SDK"
-          ls -la "$SDK" "$SDK/build-tools" "$SDK/platforms" 2>/dev/null || true
           if [ -z "$(ls -A "$SDK/build-tools" 2>/dev/null)" ] || [ -z "$(ls -A "$SDK/platforms" 2>/dev/null)" ]; then
             SDKMGR="$(command -v sdkmanager || find "$SDK" -name sdkmanager -type f 2>/dev/null | head -n 1)"
             if [ -n "$SDKMGR" ]; then
@@ -53,8 +52,10 @@ jobs:
       - name: Build Android TV APK
         run: python android-app/build_apk.py
 
-      - name: Build webOS IPK
-        run: python webos-tv/pack_ipk.py
+      - name: Build webOS IPK & Homebrew repo feed
+        run: |
+          python webos-tv/pack_ipk.py
+          python webos-tv/build_repo.py
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
@@ -63,6 +64,7 @@ jobs:
           path: |
             android-app/MagicRemoteBridge.apk
             webos-tv/*.ipk
+            webos-tv/dist/*
 
       - name: Publish GitHub Release on tag
         if: startsWith(github.ref, 'refs/tags/v')
@@ -71,3 +73,7 @@ jobs:
           files: |
             android-app/MagicRemoteBridge.apk
             webos-tv/*.ipk
+            webos-tv/dist/repo.json
+            webos-tv/dist/com.magicremote.bridge.manifest.json
+            webos-tv/dist/description.html
+            webos-tv/dist/sha256sums

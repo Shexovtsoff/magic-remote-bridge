@@ -91,7 +91,14 @@ Control an **Android TV** box over your local network with an **LG Magic Remote*
 
 ## Build, Deploy & Releases
 
-### Quick Deploy to Both Devices
+### Install via webOS Homebrew Channel (LG TV)
+Add the repository URL in **Homebrew Channel → Settings → Repositories → Add repository**:
+```text
+https://github.com/Shexovtsoff/magic-remote-bridge/releases/latest/download/repo.json
+```
+Then install **Magic Remote Bridge** directly on your LG TV (and download `MagicRemoteBridge.apk` from [Releases](https://github.com/Shexovtsoff/magic-remote-bridge/releases/latest) for your Android TV box).
+
+### Quick Deploy to Both Devices (via PC)
 ```bash
 python deploy.py --android-ip 192.168.1.4 --tv-ip 192.168.1.5
 ```
@@ -103,7 +110,7 @@ Options: `--skip-android`, `--skip-tv`, `--tv-user`, `--tv-pass`, `--adb`.
 3. **webOS IPK:** `python webos-tv/pack_ipk.py`
 
 ### GitHub Releases
-Pushing a version tag (e.g. `git tag v0.0.2 && git push origin v0.0.2`) triggers [.github/workflows/release.yml](.github/workflows/release.yml) to build and attach `MagicRemoteBridge.apk` and `com.magicremote.bridge_*.ipk` to a GitHub Release automatically.
+Pushing a version tag (e.g. `git tag v0.0.2 && git push origin v0.0.2`) triggers [.github/workflows/release.yml](.github/workflows/release.yml) to build and attach `MagicRemoteBridge.apk`, `com.magicremote.bridge_*.ipk`, `repo.json`, and `sha256sums` to a GitHub Release automatically.
 
 ---
 
