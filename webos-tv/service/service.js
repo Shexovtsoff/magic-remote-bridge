@@ -4,10 +4,15 @@ var Service = require("webos-service");
 var Http = require("http");
 var Crypto = require("crypto");
 var Fs = require("fs");
+var Path = require("path");
+var Cp = require("child_process");
 
 var APP_ID = "com.magicremote.bridge";
 var SERVICE_ID = APP_ID + ".service";
 var CONFIG_PATH = "./config.json";
+var TMP_VOICE_CFG = "/tmp/mr-voice-config.json";
+var VOICE_PID_FILE = "/tmp/mr-voice.pid";
+var VOICE_STATUS_FILE = "/tmp/mr-voice.status.json";
 var SSAP_KEY_PATH = "./SsapClientKey";
 var BOOT_ACTIVITY_NAME = "MagicRemoteBridgeBoot";
 
@@ -16,7 +21,10 @@ var serService = new Service(SERVICE_ID);
 var state = {
 	bootAutostart: false,
 	watchEnabled: false,
-	inputAppId: "com.webos.app.hdmi3"
+	inputAppId: "com.webos.app.hdmi3",
+	androidIp: "192.168.1.4",
+	voicePort: 41230,
+	voiceEnabled: true
 };
 
 var keepAliveActivity = null;
@@ -32,19 +40,95 @@ var deferredLaunchTimer = null;
 
 var closeSubscribers = {};
 
-function loadSavedState() {
+function isRoot() {
+	return typeof process.getuid === "function" && process.getuid() === 0;
+}
+
+function readJsonSafe(p) {
 	try {
-		var raw = Fs.readFileSync(CONFIG_PATH, { encoding: "utf8" });
-		var parsed = JSON.parse(raw);
-		if (parsed && typeof parsed === "object") {
-			if (typeof parsed.bootAutostart === "boolean") {
-				state.bootAutostart = parsed.bootAutostart;
-			}
-			if (parsed.inputAppId) {
-				state.inputAppId = String(parsed.inputAppId);
+		return JSON.parse(Fs.readFileSync(p, { encoding: "utf8" }));
+	} catch (e) {
+		return null;
+	}
+}
+
+function isVoiceRunning() {
+	try {
+		var pid = parseInt(Fs.readFileSync(VOICE_PID_FILE, { encoding: "utf8" }), 10);
+		if (!pid) return false;
+		process.kill(pid, 0);
+		return pid;
+	} catch (e) {
+		return 0;
+	}
+}
+
+function writeVoiceConfig() {
+	try {
+		Fs.writeFileSync(TMP_VOICE_CFG, JSON.stringify({
+			androidIp: state.androidIp,
+			voicePort: state.voicePort,
+			inputAppId: state.inputAppId,
+			voiceEnabled: state.voiceEnabled
+		}), { encoding: "utf8" });
+	} catch (e) {}
+}
+
+function syncVoiceDaemon(forceRestart) {
+	writeVoiceConfig();
+	if (!isRoot()) {
+		return;
+	}
+	var script = state.voiceEnabled ? "voice-start.sh" : "voice-stop.sh";
+	var scriptPath = Path.join(__dirname, script);
+	if (!Fs.existsSync(scriptPath)) {
+		return;
+	}
+	if (state.voiceEnabled && !forceRestart && isVoiceRunning()) {
+		return;
+	}
+	try {
+		var p = Cp.spawn("/bin/sh", [scriptPath], { detached: true, stdio: "ignore" });
+		p.unref();
+	} catch (e) {}
+}
+
+function loadSavedState() {
+	var parsed = readJsonSafe(CONFIG_PATH);
+	var migrated = false;
+	if (parsed && typeof parsed === "object") {
+		if (typeof parsed.bootAutostart === "boolean") {
+			state.bootAutostart = parsed.bootAutostart;
+		}
+		if (parsed.inputAppId) {
+			state.inputAppId = String(parsed.inputAppId);
+		}
+		if (parsed.androidIp) {
+			state.androidIp = String(parsed.androidIp);
+		}
+		if (parsed.voicePort) {
+			var vp = parseInt(parsed.voicePort, 10);
+			// Migrate old standalone voice bridge test port (41235) to unified daemon port (41230).
+			if (vp === 41235 && !parsed.androidPort) {
+				state.voicePort = 41230;
+				migrated = true;
+			} else if (vp > 0 && vp <= 65535) {
+				state.voicePort = vp;
 			}
 		}
-	} catch (e) {}
+		if (parsed.androidPort) {
+			var ap = parseInt(parsed.androidPort, 10);
+			if (ap > 0 && ap <= 65535) state.voicePort = ap;
+		}
+		if (typeof parsed.voiceEnabled === "boolean") {
+			state.voiceEnabled = parsed.voiceEnabled;
+		}
+	}
+	if (migrated) {
+		saveState();
+	} else {
+		writeVoiceConfig();
+	}
 
 	try {
 		var key = Fs.readFileSync(SSAP_KEY_PATH, { encoding: "utf8" });
@@ -58,9 +142,13 @@ function saveState() {
 	try {
 		Fs.writeFileSync(CONFIG_PATH, JSON.stringify({
 			bootAutostart: state.bootAutostart,
-			inputAppId: state.inputAppId
+			inputAppId: state.inputAppId,
+			androidIp: state.androidIp,
+			voicePort: state.voicePort,
+			voiceEnabled: state.voiceEnabled
 		}, null, 2), { encoding: "utf8" });
 	} catch (e) {}
+	writeVoiceConfig();
 }
 
 function ensureKeepAlive(enable) {
@@ -148,11 +236,17 @@ metBootInit.on("request", function (msg) {
 		applyWatchMode(false, false);
 		syncBootActivity(false);
 	}
+	syncVoiceDaemon(false);
 	msg.respond({
 		returnValue: true,
 		bootAutostart: state.bootAutostart,
 		watchEnabled: state.watchEnabled,
-		inputAppId: state.inputAppId
+		inputAppId: state.inputAppId,
+		androidIp: state.androidIp,
+		voicePort: state.voicePort,
+		voiceEnabled: state.voiceEnabled,
+		isRoot: isRoot(),
+		voiceRunning: Boolean(isVoiceRunning())
 	});
 });
 
@@ -162,11 +256,28 @@ metSetWatch.on("request", function (msg) {
 	if (payload.inputAppId) {
 		state.inputAppId = String(payload.inputAppId);
 	}
+	if (payload.androidIp) {
+		state.androidIp = String(payload.androidIp).trim();
+	}
+	if (payload.voicePort) {
+		var vp = parseInt(payload.voicePort, 10);
+		if (vp > 0 && vp <= 65535) state.voicePort = vp;
+	}
+	if (payload.androidPort) {
+		var ap = parseInt(payload.androidPort, 10);
+		if (ap > 0 && ap <= 65535) state.voicePort = ap;
+	}
+	var voiceToggled = false;
+	if (typeof payload.voiceEnabled === "boolean") {
+		voiceToggled = (state.voiceEnabled !== payload.voiceEnabled);
+		state.voiceEnabled = payload.voiceEnabled;
+	}
 	if (typeof payload.bootAutostart === "boolean") {
 		state.bootAutostart = payload.bootAutostart;
 		syncBootActivity(state.bootAutostart);
 	}
 	saveState();
+	syncVoiceDaemon(voiceToggled);
 
 	if (typeof payload.enabled === "boolean") {
 		applyWatchMode(payload.enabled, false);
@@ -176,7 +287,12 @@ metSetWatch.on("request", function (msg) {
 		returnValue: true,
 		bootAutostart: state.bootAutostart,
 		watchEnabled: state.watchEnabled,
-		inputAppId: state.inputAppId
+		inputAppId: state.inputAppId,
+		androidIp: state.androidIp,
+		voicePort: state.voicePort,
+		voiceEnabled: state.voiceEnabled,
+		isRoot: isRoot(),
+		voiceRunning: Boolean(isVoiceRunning())
 	});
 });
 
@@ -187,6 +303,12 @@ metStatus.on("request", function (msg) {
 		bootAutostart: state.bootAutostart,
 		watchEnabled: state.watchEnabled,
 		inputAppId: state.inputAppId,
+		androidIp: state.androidIp,
+		voicePort: state.voicePort,
+		voiceEnabled: state.voiceEnabled,
+		isRoot: isRoot(),
+		voiceRunning: Boolean(isVoiceRunning()),
+		voiceStatus: readJsonSafe(VOICE_STATUS_FILE),
 		lastFgApp: lastFgApp,
 		ssapPaired: Boolean(ssapClientKey)
 	});
@@ -434,4 +556,7 @@ function unframe(buf, cb) {
 loadSavedState();
 if (state.bootAutostart) {
 	applyWatchMode(true, true);
+}
+if (state.voiceEnabled) {
+	syncVoiceDaemon(false);
 }

@@ -22,12 +22,14 @@
 	var cfg = {
 		androidIp: "192.168.1.4",
 		androidPort: 41230,
+		voicePort: 41230,
 		inputAppId: "com.webos.app.hdmi3",
 		longClickMs: 1200,
 		gyroSensitivity: 25,
 		gyroDeadzone: 0.04,
 		autoRegrab: true,
 		bootAutostart: false,
+		voiceEnabled: true,
 		lang: "auto",
 		debug: false
 	};
@@ -46,10 +48,14 @@
 			optSens30: "Fast (30)",
 			lblAutoRegrab: "Re-grab on HDMI return",
 			lblBootAutostart: "Start on TV boot",
+			lblVoice: "Remote Mic -> Android",
 			regrabOn: "Enabled (returns on HDMI switch)",
 			regrabOff: "Disabled (one-time start)",
 			bootOn: "Enabled (active after TV boot)",
 			bootOff: "Disabled (manual start only)",
+			voiceOn: "Enabled (mic -> Android TV)",
+			voiceOff: "Disabled (LG TV mic)",
+			voiceNeedRoot: "Need root (press to elevate)",
 			hint: "Pressing Home or switching apps closes the overlay and returns remote control to TV. \"Re-grab\" reopens it on HDMI return; \"Start on boot\" enables tracking on TV power-on.",
 			btnCheck: "Test Connection",
 			btnStopAll: "Disable & Exit",
@@ -75,10 +81,14 @@
 			optSens30: "Быстро (30)",
 			lblAutoRegrab: "Автозахват при возврате на HDMI",
 			lblBootAutostart: "Автозапуск с телевизором",
+			lblVoice: "Микрофон пульта -> Android",
 			regrabOn: "Включён (вернётся при переходе на HDMI)",
 			regrabOff: "Выключен (одноразовый запуск)",
 			bootOn: "Включён (запустится после старта ТВ)",
 			bootOff: "Выключен (только вручную)",
+			voiceOn: "Включён (голос идёт на Android TV)",
+			voiceOff: "Выключен (штатный пульт LG)",
+			voiceNeedRoot: "Нужны root-права (нажмите для выдачи)",
 			hint: "При открытии Home или смене входа оверлей закрывается и возвращает пульт телевизору. «Автозахват» включает оверлей заново при возврате на HDMI, а «Автозапуск» поднимает отслеживание сразу после старта ТВ.",
 			btnCheck: "Проверить связь",
 			btnStopAll: "Откл. автозахват и выйти",
@@ -104,10 +114,14 @@
 			optSens30: "Швидко (30)",
 			lblAutoRegrab: "Автозахоплення при поверненні на HDMI",
 			lblBootAutostart: "Автозапуск із телевізором",
+			lblVoice: "Мікрофон пульта -> Android",
 			regrabOn: "Увімкнено (повернеться на HDMI)",
 			regrabOff: "Вимкнено (разовий запуск)",
 			bootOn: "Увімкнено (запуститься після старту ТБ)",
 			bootOff: "Вимкнено (лише вручну)",
+			voiceOn: "Увімкнено (голос іде на Android TV)",
+			voiceOff: "Вимкнено (штатний пульт LG)",
+			voiceNeedRoot: "Потрібен root (натисніть для видачі)",
 			hint: "При відкритті Home або зміні входу оверлей закривається і повертає пульт телевізору. «Автозахоплення» знову вмикає оверлей на HDMI, а «Автозапуск» активує стеження після старту ТБ.",
 			btnCheck: "Перевірити зв'язок",
 			btnStopAll: "Вимк. автозахоплення та вийти",
@@ -160,9 +174,11 @@
 	var deOptSens30 = document.getElementById("optSens30");
 	var deLblAutoRegrab = document.getElementById("lblAutoRegrab");
 	var deLblBootAutostart = document.getElementById("lblBootAutostart");
+	var deLblVoice = document.getElementById("lblVoice");
 	var deHintText = document.getElementById("hintText");
 	var deBtnAutoRegrab = document.getElementById("btnAutoRegrab");
 	var deBtnBootAutostart = document.getElementById("btnBootAutostart");
+	var deBtnVoice = document.getElementById("btnVoice");
 	var deStatusBadge = document.getElementById("statusBadge");
 	var deBtnCheck = document.getElementById("btnCheck");
 	var deBtnStopAll = document.getElementById("btnStopAll");
@@ -566,15 +582,45 @@
 		syncNativeCursor();
 	}
 
+	var serviceHasRoot = true;
+	var voiceDaemonRunning = false;
+
 	function setServiceWatch(enabled, cb) {
 		webOS.service.request(SERVICE_URI, {
 			method: "setWatch",
 			parameters: {
 				enabled: Boolean(enabled),
 				bootAutostart: Boolean(cfg.bootAutostart),
-				inputAppId: cfg.inputAppId
+				inputAppId: cfg.inputAppId,
+				androidIp: cfg.androidIp,
+				voicePort: cfg.voicePort,
+				voiceEnabled: Boolean(cfg.voiceEnabled)
 			},
-			onSuccess: function () { if (cb) cb(true); },
+			onSuccess: function (res) {
+				if (res) {
+					if (typeof res.isRoot === "boolean") serviceHasRoot = res.isRoot;
+					if (typeof res.voiceRunning === "boolean") voiceDaemonRunning = res.voiceRunning;
+					renderAutoRegrabUi();
+				}
+				if (cb) cb(true);
+			},
+			onFailure: function () { if (cb) cb(false); }
+		});
+	}
+
+	function elevateServiceRoot(cb) {
+		webOS.service.request("luna://org.webosbrew.hbchannel.service", {
+			method: "elevateService",
+			parameters: { id: APP_ID + ".service" },
+			onSuccess: function (r) {
+				if (r && r.returnValue) {
+					setTimeout(function () {
+						setServiceWatch(cfg.autoRegrab, cb);
+					}, 1200);
+				} else if (cb) {
+					cb(false);
+				}
+			},
 			onFailure: function () { if (cb) cb(false); }
 		});
 	}
@@ -610,6 +656,18 @@
 			deBtnBootAutostart.className = "toggleBtn";
 			deBtnBootAutostart.textContent = s.bootOff;
 		}
+		if (deBtnVoice) {
+			if (!serviceHasRoot) {
+				deBtnVoice.className = "toggleBtn";
+				deBtnVoice.textContent = s.voiceNeedRoot;
+			} else if (cfg.voiceEnabled) {
+				deBtnVoice.className = "toggleBtn on";
+				deBtnVoice.textContent = s.voiceOn + (voiceDaemonRunning ? " ✓" : "");
+			} else {
+				deBtnVoice.className = "toggleBtn";
+				deBtnVoice.textContent = s.voiceOff;
+			}
+		}
 	}
 
 	function applyTranslations() {
@@ -626,6 +684,7 @@
 		deOptSens30.textContent = s.optSens30;
 		deLblAutoRegrab.textContent = s.lblAutoRegrab;
 		deLblBootAutostart.textContent = s.lblBootAutostart;
+		if (deLblVoice) deLblVoice.textContent = s.lblVoice;
 		deHintText.textContent = s.hint;
 		deBtnCheck.textContent = s.btnCheck;
 		deBtnStopAll.textContent = s.btnStopAll;
@@ -642,6 +701,7 @@
 		}
 		if (port > 0 && port <= 65535) {
 			cfg.androidPort = port;
+			cfg.voicePort = port;
 		}
 		cfg.inputAppId = deHdmiSelect.value || "com.webos.app.hdmi3";
 		if (sens > 0) {
@@ -654,10 +714,12 @@
 			localStorage.setItem(STORAGE_KEY, JSON.stringify({
 				androidIp: cfg.androidIp,
 				androidPort: cfg.androidPort,
+				voicePort: cfg.voicePort,
 				inputAppId: cfg.inputAppId,
 				gyroSensitivity: cfg.gyroSensitivity,
 				autoRegrab: cfg.autoRegrab,
 				bootAutostart: cfg.bootAutostart,
+				voiceEnabled: cfg.voiceEnabled,
 				lang: cfg.lang
 			}));
 		} catch (e) {}
@@ -783,7 +845,7 @@
 	}
 
 	function handleSettingsKey(ev) {
-		var focusables = [deIpInput, dePortInput, deHdmiSelect, deSensSelect, deLangSelect, deBtnAutoRegrab, deBtnBootAutostart, deBtnCheck, deBtnStopAll, deBtnStart];
+		var focusables = [deIpInput, dePortInput, deHdmiSelect, deSensSelect, deLangSelect, deBtnAutoRegrab, deBtnBootAutostart, deBtnVoice, deBtnCheck, deBtnStopAll, deBtnStart];
 		var idx = focusables.indexOf(document.activeElement);
 		if (ev.keyCode === 461) {
 			window.close();
@@ -824,6 +886,20 @@
 			syncSettingsToConfig();
 			setServiceWatch(cfg.autoRegrab);
 		});
+		if (deBtnVoice) {
+			deBtnVoice.addEventListener("click", function () {
+				if (!serviceHasRoot) {
+					cfg.voiceEnabled = true;
+					syncSettingsToConfig();
+					elevateServiceRoot();
+					return;
+				}
+				cfg.voiceEnabled = !cfg.voiceEnabled;
+				renderAutoRegrabUi();
+				syncSettingsToConfig();
+				setServiceWatch(cfg.autoRegrab);
+			});
+		}
 		deBtnCheck.addEventListener("click", checkAndroidHealth);
 		deBtnStopAll.addEventListener("click", stopAllAndExit);
 		deBtnStart.addEventListener("click", enterOverlayFromButton);
@@ -1055,6 +1131,7 @@
 			}
 		} catch (e) {}
 		cfg.gyroSensitivity = normalizeSensitivity(cfg.gyroSensitivity);
+		cfg.voicePort = cfg.androidPort || 41230;
 		return hasSaved;
 	}
 
@@ -1135,8 +1212,19 @@
 				method: "getStatus",
 				parameters: {},
 				onSuccess: function (st) {
-					if (st && typeof st.bootAutostart === "boolean") {
-						cfg.bootAutostart = st.bootAutostart;
+					if (st) {
+						if (typeof st.bootAutostart === "boolean") {
+							cfg.bootAutostart = st.bootAutostart;
+						}
+						if (typeof st.voiceEnabled === "boolean") {
+							cfg.voiceEnabled = st.voiceEnabled;
+						}
+						if (typeof st.isRoot === "boolean") {
+							serviceHasRoot = st.isRoot;
+						}
+						if (typeof st.voiceRunning === "boolean") {
+							voiceDaemonRunning = st.voiceRunning;
+						}
 						renderAutoRegrabUi();
 					}
 				}

@@ -298,3 +298,140 @@ func TestStatusPageLocalization(t *testing.T) {
 		t.Fatalf("unexpected UK status page: %s", bodyUk)
 	}
 }
+
+type mockVoiceTarget struct {
+	connected   bool
+	sampleRate  int32
+	pcm         []byte
+	stopped     int
+	disconnected int
+}
+
+func (m *mockVoiceTarget) Status() (bool, string) { return m.connected, "" }
+func (m *mockVoiceTarget) Connect() error         { m.connected = true; return nil }
+func (m *mockVoiceTarget) Disconnect(string)      { m.connected = false; m.disconnected++ }
+func (m *mockVoiceTarget) SetAddr(string)         {}
+func (m *mockVoiceTarget) StartVoice(sr int32) error {
+	m.connected = true
+	m.sampleRate = sr
+	return nil
+}
+func (m *mockVoiceTarget) SendVoicePCM(pcm []byte) error {
+	m.pcm = append(m.pcm, pcm...)
+	return nil
+}
+func (m *mockVoiceTarget) StopVoice() error {
+	m.stopped++
+	return nil
+}
+func (m *mockVoiceTarget) SendKey(int32) error { return nil }
+
+func writeMaskedWSBinary(t *testing.T, conn net.Conn, payload []byte) {
+	t.Helper()
+	mask := [4]byte{0x21, 0x43, 0x65, 0x87}
+	frame := []byte{0x82, 0x80 | byte(len(payload)), mask[0], mask[1], mask[2], mask[3]}
+	for i, b := range payload {
+		frame = append(frame, b^mask[i%4])
+	}
+	if _, err := conn.Write(frame); err != nil {
+		t.Fatalf("write ws frame: %v", err)
+	}
+}
+
+func TestVoicePacketHandlingAndStatus(t *testing.T) {
+	vt := &mockVoiceTarget{}
+	vc := &VoiceController{
+		pairing: &PairingSession{},
+		remote:  vt,
+	}
+	srv := &Server{
+		bridge:    &mockBridge{},
+		voice:     vc,
+		startedAt: time.Now(),
+	}
+
+	startPkt := make([]byte, 5)
+	startPkt[0] = msgVoiceStart
+	binary.LittleEndian.PutUint32(startPkt[1:5], 16000)
+	srv.handlePacket(nil, startPkt)
+
+	pcmPkt := append([]byte{msgVoicePCM}, 1, 2, 3, 4)
+	srv.handlePacket(nil, pcmPkt)
+	srv.handlePacket(nil, []byte{msgVoiceStop})
+	vc.cancelIdleRelease()
+
+	if vt.sampleRate != 16000 || !bytes.Equal(vt.pcm, []byte{1, 2, 3, 4}) || vt.stopped != 1 {
+		t.Fatalf("unexpected voice target state: %+v", vt)
+	}
+
+	rec := httptest.NewRecorder()
+	srv.handleAPIStatus(rec, httptest.NewRequest(http.MethodGet, "/api/status", nil))
+	body := rec.Body.String()
+	for _, want := range []string{`"voiceSupported":true`, `"voicePaired":true`, `"voiceBytes":4`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("status JSON missing %s: %s", want, body)
+		}
+	}
+}
+
+func TestVoiceWSRoleDoesNotClobberPointerClient(t *testing.T) {
+	mb := &mockBridge{}
+	vt := &mockVoiceTarget{}
+	vc := &VoiceController{
+		pairing: &PairingSession{},
+		remote:  vt,
+	}
+	srv := &Server{
+		bridge:    mb,
+		voice:     vc,
+		activeTV:  "192.168.1.5:50000",
+		startedAt: time.Now(),
+	}
+
+	ts := httptest.NewServer(http.HandlerFunc(srv.serveWS))
+	defer ts.Close()
+	addr := strings.TrimPrefix(ts.URL, "http://")
+
+	conn, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatalf("dial failed: %v", err)
+	}
+	req := "GET /?role=voice HTTP/1.1\r\nHost: " + addr + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+	if _, err := conn.Write([]byte(req)); err != nil {
+		t.Fatalf("write handshake: %v", err)
+	}
+	buf := make([]byte, 512)
+	n, err := conn.Read(buf)
+	if err != nil || !strings.Contains(string(buf[:n]), "101 Switching Protocols") {
+		t.Fatalf("bad handshake: %q (%v)", string(buf[:n]), err)
+	}
+
+	startPkt := make([]byte, 5)
+	startPkt[0] = msgVoiceStart
+	binary.LittleEndian.PutUint32(startPkt[1:5], 16000)
+	writeMaskedWSBinary(t, conn, startPkt)
+	writeMaskedWSBinary(t, conn, append([]byte{msgVoicePCM}, 9, 8))
+	_ = conn.Close()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if vt.stopped > 0 {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	vc.cancelIdleRelease()
+
+	srv.activeMu.RLock()
+	tv := srv.activeTV
+	srv.activeMu.RUnlock()
+	if tv != "192.168.1.5:50000" {
+		t.Fatalf("voice WS modified activeTV to %q", tv)
+	}
+	if len(mb.events) != 0 {
+		t.Fatalf("voice WS disconnect touched mouse buttons/input: %+v", mb.events)
+	}
+	if vt.stopped != 1 {
+		t.Fatalf("expected implicit StopVoice on voice WS disconnect, got %d", vt.stopped)
+	}
+}

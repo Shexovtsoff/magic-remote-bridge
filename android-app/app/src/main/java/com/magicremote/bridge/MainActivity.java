@@ -9,6 +9,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
 import android.view.Gravity;
+import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
 import android.widget.EditText;
@@ -45,6 +46,7 @@ public class MainActivity extends Activity {
     private final Runnable pollTask = new PollRunnable(this);
     private ExecutorService bgExecutor;
     private boolean polling = false;
+    private boolean pairPinVisible = false;
     private DaemonController.StatusSnapshot lastSnapshot;
 
     private TextView titleView;
@@ -59,6 +61,9 @@ public class MainActivity extends Activity {
     private Button stopBtn;
     private Button autostartBtn;
     private Button langBtn;
+    private Button pairStartBtn;
+    private EditText pairPinInput;
+    private Button pairSubmitBtn;
     private EditText testInput;
 
     @Override
@@ -192,6 +197,47 @@ public class MainActivity extends Activity {
         btnRow.addView(langBtn);
         card.addView(btnRow);
 
+        LinearLayout pairRow = new LinearLayout(this);
+        pairRow.setOrientation(LinearLayout.HORIZONTAL);
+        pairRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams pairRowLp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        pairRowLp.bottomMargin = dp(10);
+        pairRow.setLayoutParams(pairRowLp);
+
+        pairStartBtn = makeButton("", R.drawable.btn_bg);
+        LinearLayout.LayoutParams psLp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        psLp.rightMargin = dp(10);
+        pairStartBtn.setLayoutParams(psLp);
+        pairStartBtn.setOnClickListener(v -> startVoicePairing());
+        pairRow.addView(pairStartBtn);
+
+        pairPinInput = new EditText(this);
+        pairPinInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+        pairPinInput.setSingleLine(true);
+        pairPinInput.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        pairPinInput.setHintTextColor(Color.parseColor("#64748B"));
+        pairPinInput.setTextColor(Color.WHITE);
+        pairPinInput.setTextSize(15f);
+        pairPinInput.setBackgroundResource(R.drawable.input_bg);
+        pairPinInput.setPadding(dp(14), dp(10), dp(14), dp(10));
+        LinearLayout.LayoutParams pinLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f);
+        pinLp.rightMargin = dp(10);
+        pairPinInput.setLayoutParams(pinLp);
+        pairPinInput.setVisibility(View.GONE);
+        pairRow.addView(pairPinInput);
+
+        pairSubmitBtn = makeButton("", R.drawable.btn_primary_bg);
+        pairSubmitBtn.setVisibility(View.GONE);
+        pairSubmitBtn.setOnClickListener(v -> submitVoicePin());
+        pairRow.addView(pairSubmitBtn);
+        card.addView(pairRow);
+
         testInput = new EditText(this);
         testInput.setHintTextColor(Color.parseColor("#64748B"));
         testInput.setTextColor(Color.WHITE);
@@ -271,6 +317,9 @@ public class MainActivity extends Activity {
         applyPortBtn.setText(lctx.getString(R.string.btn_apply_port));
         startBtn.setText(lctx.getString(R.string.btn_start));
         stopBtn.setText(lctx.getString(R.string.btn_stop));
+        pairStartBtn.setText(lctx.getString(R.string.btn_pair_start));
+        pairPinInput.setHint(lctx.getString(R.string.pair_pin_hint));
+        pairSubmitBtn.setText(lctx.getString(R.string.btn_pair_submit));
         testInput.setHint(lctx.getString(R.string.test_input_hint));
         renderAutostartButton();
         renderLanguageButton(lctx);
@@ -342,7 +391,65 @@ public class MainActivity extends Activity {
         if (st.unicodePaste) {
             stats += lctx.getString(R.string.stats_unicode_suffix);
         }
+        if (st.running && st.voiceSupported) {
+            stats += lctx.getString(st.voicePaired ? R.string.stats_voice_paired : R.string.stats_voice_unpaired);
+            int pinVis = (!st.voicePaired || pairPinVisible) ? View.VISIBLE : View.GONE;
+            pairPinInput.setVisibility(pinVis);
+            pairSubmitBtn.setVisibility(pinVis);
+        }
         statsView.setText(stats);
+    }
+
+    private void startVoicePairing() {
+        if (bgExecutor == null || bgExecutor.isShutdown()) {
+            return;
+        }
+        pairStartBtn.setEnabled(false);
+        bgExecutor.execute(() -> {
+            DaemonController.PairResult res = DaemonController.startVoicePair(MainActivity.this);
+            uiHandler.post(() -> {
+                pairStartBtn.setEnabled(true);
+                Context lctx = DaemonController.localizedContext(MainActivity.this);
+                if (res.ok) {
+                    pairPinVisible = true;
+                    pairPinInput.setText("");
+                    pairPinInput.setVisibility(View.VISIBLE);
+                    pairSubmitBtn.setVisibility(View.VISIBLE);
+                    pairPinInput.requestFocus();
+                    Toast.makeText(MainActivity.this, lctx.getString(R.string.toast_pair_pin_shown), Toast.LENGTH_SHORT).show();
+                } else {
+                    Toast.makeText(MainActivity.this, lctx.getString(R.string.toast_pair_err, res.error), Toast.LENGTH_LONG).show();
+                }
+            });
+        });
+    }
+
+    private void submitVoicePin() {
+        if (bgExecutor == null || bgExecutor.isShutdown()) {
+            return;
+        }
+        Context lctx = DaemonController.localizedContext(MainActivity.this);
+        String pin = pairPinInput.getText().toString().trim();
+        if (pin.isEmpty()) {
+            Toast.makeText(this, lctx.getString(R.string.toast_pin_empty), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        pairSubmitBtn.setEnabled(false);
+        bgExecutor.execute(() -> {
+            DaemonController.PairResult res = DaemonController.submitVoicePin(MainActivity.this, pin);
+            uiHandler.post(() -> {
+                pairSubmitBtn.setEnabled(true);
+                Context ctx2 = DaemonController.localizedContext(MainActivity.this);
+                if (res.ok) {
+                    pairPinVisible = false;
+                    pairPinInput.setText("");
+                    Toast.makeText(MainActivity.this, ctx2.getString(R.string.toast_pair_ok), Toast.LENGTH_SHORT).show();
+                    refreshStateAsync();
+                } else {
+                    Toast.makeText(MainActivity.this, ctx2.getString(R.string.toast_pair_err, res.error), Toast.LENGTH_LONG).show();
+                }
+            });
+        });
     }
 
     private int dp(int v) {

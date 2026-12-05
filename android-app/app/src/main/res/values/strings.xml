@@ -13,6 +13,16 @@
     <string name="tv_disconnected">disconnected</string>
     <string name="stats_fmt">TV: %1$s   •   packets: %2$d</string>
     <string name="stats_unicode_suffix">   •   UTF-8 input: active</string>
+    <string name="stats_voice_paired">   •   Voice: paired</string>
+    <string name="stats_voice_unpaired">   •   Voice: pairing required</string>
+    <string name="voice_pair_label">Voice Search pairing (AtvRemoteService PIN):</string>
+    <string name="btn_pair_start">Pair Voice (PIN)</string>
+    <string name="pair_pin_hint">4-char PIN (e.g. 1A2B)</string>
+    <string name="btn_pair_submit">Confirm PIN</string>
+    <string name="toast_pair_pin_shown">Enter the 4-character PIN shown on screen</string>
+    <string name="toast_pair_ok">Voice paired successfully</string>
+    <string name="toast_pair_err">Pairing failed: %1$s</string>
+    <string name="toast_pin_empty">Enter the 4-character PIN first</string>
     <string name="port_label">Connection port (WebSocket / HTTP, default 41230):</string>
     <string name="btn_apply_port">Save port and apply</string>
     <string name="btn_start">Start</string>

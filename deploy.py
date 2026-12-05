@@ -46,8 +46,8 @@ def deploy_android(adb_bin: str, android_ip: str, apk_path: str) -> None:
     run([adb_bin, "connect", target])
     run([
         adb_bin, "-s", target, "shell",
-        "killall magicremoted libmagicremoted.so magicremotebridge libmagicremotebridge.so 2>/dev/null; "
-        "rm -f /data/media/0/init.d/90_magic_remote /data/local/magicremoted /data/local/tmp/magicremoted.pid /data/local/tmp/magicremote-bridge.pid; true"
+        "killall atv-voice-bridge magicremoted libmagicremoted.so magicremotebridge libmagicremotebridge.so 2>/dev/null; "
+        "rm -f /data/media/0/init.d/90_magic_remote /data/local/magicremoted /data/local/tmp/magicremoted.pid /data/local/tmp/magicremote-bridge.pid /data/local/tmp/atv-voice-bridge; true"
     ])
     run([adb_bin, "-s", target, "uninstall", "com.magicremote.receiver"], check=False)
     run([adb_bin, "-s", target, "install", "-r", "-d", apk_path])
@@ -83,6 +83,8 @@ def deploy_webos(tv_ip: str, tv_user: str, tv_pass: str, ipk_path: str) -> None:
             "mkdir -p /tmp/mr_mig; "
             "[ -f \"$OLD_SVC/SsapClientKey\" ] && cp \"$OLD_SVC/SsapClientKey\" /tmp/mr_mig/SsapClientKey; "
             "[ -f \"$OLD_SVC/config.json\" ] && cp \"$OLD_SVC/config.json\" /tmp/mr_mig/config.json; "
+            "[ -f \"$NEW_SVC/SsapClientKey\" ] && cp \"$NEW_SVC/SsapClientKey\" /tmp/mr_mig/SsapClientKey; "
+            "[ -f \"$NEW_SVC/config.json\" ] && cp \"$NEW_SVC/config.json\" /tmp/mr_mig/config.json; "
             "rm -f /var/lib/webosbrew/init.d/95-magicremote; "
             "luna-send -n 1 -f luna://com.webos.appInstallService/dev/remove '{\"id\":\"com.magicremote.android\"}' </dev/null >/dev/null 2>&1 || true; "
             "luna-send -i -f luna://com.webos.appInstallService/dev/install "
@@ -92,8 +94,15 @@ def deploy_webos(tv_ip: str, tv_user: str, tv_pass: str, ipk_path: str) -> None:
             "[ -f /tmp/mr_mig/SsapClientKey ] && [ ! -f \"$NEW_SVC/SsapClientKey\" ] && cp /tmp/mr_mig/SsapClientKey \"$NEW_SVC/SsapClientKey\"; "
             "[ -f /tmp/mr_mig/config.json ] && [ ! -f \"$NEW_SVC/config.json\" ] && cp /tmp/mr_mig/config.json \"$NEW_SVC/config.json\"; "
             "rm -rf /tmp/mr_mig; "
-            "chmod 755 \"$NEW_SVC/autostart.sh\"; "
+            "chmod 755 \"$NEW_SVC\"/*.sh \"$NEW_SVC/voiceconductor-stub\" 2>/dev/null || true; "
             "ln -sf \"$NEW_SVC/autostart.sh\" /var/lib/webosbrew/init.d/95-magicremote-bridge; "
+            "[ -f /tmp/mr-voice.loop.pid ] && kill $(cat /tmp/mr-voice.loop.pid 2>/dev/null) 2>/dev/null || true; "
+            "[ -f /tmp/mr-voice.pid ] && kill $(cat /tmp/mr-voice.pid 2>/dev/null) 2>/dev/null || true; "
+            "rm -f /tmp/mr-voice.loop.pid /tmp/mr-voice.pid; "
+            "luna-send -n 1 luna://org.webosbrew.hbchannel.service/elevateService '{\"id\":\"com.magicremote.bridge.service\"}' </dev/null || true; "
+            "sleep 1; "
+            "for p in $(ps | grep 'com\\.magicremote\\.bridge\\.service' | grep -v grep | awk '{print $1}'); do kill $p 2>/dev/null || true; done; "
+            "sleep 1; "
             "luna-send -n 1 -f luna://com.magicremote.bridge.service/bootInit '{}' </dev/null"
         )
         run(["ssh", "-n", "-o", "StrictHostKeyChecking=accept-new", f"{tv_user}@{tv_ip}", install_cmd], env=env)

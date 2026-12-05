@@ -109,7 +109,10 @@ def collect_dir(src_dir: str, prefix: str) -> list[tuple[str, bytes, int]]:
             rel = os.path.relpath(full, src_dir).replace("\\", "/")
             with open(full, "rb") as f:
                 data = f.read()
-            mode = 0o755 if fn.endswith(".sh") else 0o644
+            is_exec = fn.endswith(".sh") or fn == "voiceconductor-stub"
+            if is_exec or fn.endswith((".js", ".json", ".html")):
+                data = data.replace(b"\r\n", b"\n")
+            mode = 0o755 if is_exec else 0o644
             out.append((f"{prefix}/{rel}", data, mode))
     return out
 

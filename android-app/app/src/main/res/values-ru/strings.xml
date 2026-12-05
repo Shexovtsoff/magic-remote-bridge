@@ -13,6 +13,16 @@
     <string name="tv_disconnected">не подключён</string>
     <string name="stats_fmt">ТВ: %1$s   •   пакетов: %2$d</string>
     <string name="stats_unicode_suffix">   •   UTF-8 ввод: активен</string>
+    <string name="stats_voice_paired">   •   Голос: сопряжён</string>
+    <string name="stats_voice_unpaired">   •   Голос: нужен PIN</string>
+    <string name="voice_pair_label">Сопряжение голосового поиска (PIN Android TV):</string>
+    <string name="btn_pair_start">Сопрячь голос (PIN)</string>
+    <string name="pair_pin_hint">4 символа с экрана (напр. 1A2B)</string>
+    <string name="btn_pair_submit">Подтвердить PIN</string>
+    <string name="toast_pair_pin_shown">Введите 4-значный PIN с экрана ТВ</string>
+    <string name="toast_pair_ok">Голосовой мост сопряжён</string>
+    <string name="toast_pair_err">Ошибка сопряжения: %1$s</string>
+    <string name="toast_pin_empty">Сначала введите PIN с экрана</string>
     <string name="port_label">Порт подключения (WebSocket / HTTP, по умолчанию 41230):</string>
     <string name="btn_apply_port">Сохранить порт и применить</string>
     <string name="btn_start">Запустить</string>

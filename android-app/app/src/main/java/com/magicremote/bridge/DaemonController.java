@@ -40,13 +40,38 @@ public final class DaemonController {
         public final String tvAddr;
         public final long packets;
         public final boolean unicodePaste;
+        public final boolean voiceSupported;
+        public final boolean voicePaired;
+        public final String voiceError;
 
-        StatusSnapshot(boolean running, int port, String tvAddr, long packets, boolean unicodePaste) {
+        StatusSnapshot(
+            boolean running,
+            int port,
+            String tvAddr,
+            long packets,
+            boolean unicodePaste,
+            boolean voiceSupported,
+            boolean voicePaired,
+            String voiceError
+        ) {
             this.running = running;
             this.port = port;
             this.tvAddr = tvAddr;
             this.packets = packets;
             this.unicodePaste = unicodePaste;
+            this.voiceSupported = voiceSupported;
+            this.voicePaired = voicePaired;
+            this.voiceError = voiceError;
+        }
+    }
+
+    public static final class PairResult {
+        public final boolean ok;
+        public final String error;
+
+        PairResult(boolean ok, String error) {
+            this.ok = ok;
+            this.error = error;
         }
     }
 
@@ -123,7 +148,7 @@ public final class DaemonController {
         String cmd = "killall magicremotebridge 2>/dev/null; killall libmagicremotebridge.so 2>/dev/null; "
             + "killall magicremoted 2>/dev/null; killall libmagicremoted.so 2>/dev/null; "
             + "rm -f '" + PID_FILE + "'; "
-            + "nohup '" + binPath + "' -addr :" + port + " -clip-url '" + clipUrl + "' -watch-exe "
+            + "nohup '" + binPath + "' -addr :" + port + " -clip-url '" + clipUrl + "' -cert-dir /data/local/tmp -watch-exe "
             + ">'" + LOG_FILE + "' 2>&1 </dev/null & "
             + "echo $! > '" + PID_FILE + "'";
         return runAsRoot(cmd);
@@ -164,7 +189,10 @@ public final class DaemonController {
                     port,
                     json.optString("tv", ""),
                     json.optLong("packets", 0),
-                    json.optBoolean("unicodePaste", false)
+                    json.optBoolean("unicodePaste", false),
+                    json.optBoolean("voiceSupported", false),
+                    json.optBoolean("voicePaired", false),
+                    json.optString("voiceError", "")
                 );
             }
         } catch (Exception ignored) {
@@ -173,7 +201,61 @@ public final class DaemonController {
                 conn.disconnect();
             }
         }
-        return new StatusSnapshot(isRunning(), port, "", 0, false);
+        return new StatusSnapshot(isRunning(), port, "", 0, false, false, false, "");
+    }
+
+    public static PairResult startVoicePair(Context ctx) {
+        return postVoiceJson(getPort(ctx), "/pair/start", "{}");
+    }
+
+    public static PairResult submitVoicePin(Context ctx, String pin) {
+        try {
+            JSONObject body = new JSONObject();
+            body.put("pin", pin == null ? "" : pin.trim());
+            return postVoiceJson(getPort(ctx), "/pair/pin", body.toString());
+        } catch (Exception e) {
+            return new PairResult(false, e.getMessage());
+        }
+    }
+
+    private static PairResult postVoiceJson(int port, String path, String jsonBody) {
+        HttpURLConnection conn = null;
+        try {
+            URL url = new URL("http://127.0.0.1:" + port + path);
+            conn = (HttpURLConnection) url.openConnection();
+            conn.setConnectTimeout(4000);
+            conn.setReadTimeout(8000);
+            conn.setRequestMethod("POST");
+            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            conn.setDoOutput(true);
+            byte[] bytes = jsonBody.getBytes("UTF-8");
+            conn.getOutputStream().write(bytes);
+            conn.getOutputStream().flush();
+
+            int code = conn.getResponseCode();
+            InputStreamReader reader = new InputStreamReader(
+                code >= 200 && code < 400 ? conn.getInputStream() : conn.getErrorStream(),
+                "UTF-8"
+            );
+            StringBuilder sb = new StringBuilder();
+            try (BufferedReader br = new BufferedReader(reader)) {
+                String line;
+                while ((line = br.readLine()) != null) {
+                    sb.append(line);
+                }
+            }
+            JSONObject resp = new JSONObject(sb.toString());
+            if (resp.optBoolean("ok", false)) {
+                return new PairResult(true, "");
+            }
+            return new PairResult(false, resp.optString("error", "HTTP " + code));
+        } catch (Exception e) {
+            return new PairResult(false, e.getMessage() != null ? e.getMessage() : "request failed");
+        } finally {
+            if (conn != null) {
+                conn.disconnect();
+            }
+        }
     }
 
     private static boolean runAsRoot(String cmd) {

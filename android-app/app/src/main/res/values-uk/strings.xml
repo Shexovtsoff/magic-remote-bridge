@@ -13,6 +13,16 @@
     <string name="tv_disconnected">не підключено</string>
     <string name="stats_fmt">ТБ: %1$s   •   пакетів: %2$d</string>
     <string name="stats_unicode_suffix">   •   UTF-8 введення: активне</string>
+    <string name="stats_voice_paired">   •   Голос: сполучено</string>
+    <string name="stats_voice_unpaired">   •   Голос: потрібен PIN</string>
+    <string name="voice_pair_label">Сполучення голосового пошуку (PIN Android TV):</string>
+    <string name="btn_pair_start">Сполучити голос (PIN)</string>
+    <string name="pair_pin_hint">4 символи з екрана (напр. 1A2B)</string>
+    <string name="btn_pair_submit">Підтвердити PIN</string>
+    <string name="toast_pair_pin_shown">Введіть 4-значний PIN з екрана ТБ</string>
+    <string name="toast_pair_ok">Голосовий міст сполучено</string>
+    <string name="toast_pair_err">Помилка сполучення: %1$s</string>
+    <string name="toast_pin_empty">Спочатку введіть PIN з екрана</string>
     <string name="port_label">Порт підключення (WebSocket / HTTP, за замовчуванням 41230):</string>
     <string name="btn_apply_port">Зберегти порт і застосувати</string>
     <string name="btn_start">Запустити</string>

@@ -25,6 +25,10 @@ const (
 	msgKey              = 0x04
 	msgUnicode          = 0x05
 	msgShutdown         = 0x06
+	msgVoiceStart       = 0x10
+	msgVoicePCM         = 0x11
+	msgVoiceStop        = 0x12
+	msgVoiceKey         = 0x13
 )
 
 const (
@@ -34,6 +38,7 @@ const (
 
 type Server struct {
 	bridge     InputBridge
+	voice      *VoiceController
 	clipURL    string
 	httpClient *http.Client
 	listenAddr string
@@ -82,6 +87,9 @@ func (s *Server) handlePacket(ws *WSConn, data []byte) {
 		return
 	}
 	s.packets.Add(1)
+	if s.voice != nil && s.voice.HandlePacket(ws, data) {
+		return
+	}
 	switch data[0] {
 	case msgPositionRelative:
 		if len(data) < 5 {
@@ -168,7 +176,7 @@ func (s *Server) handlePacket(ws *WSConn, data []byte) {
 		case protoMouseMiddle:
 			_ = s.bridge.MouseButton(btnMiddle, pressed)
 		case protoBlueButton:
-			if pressed {
+			if pressed && ws != nil {
 				_ = ws.WriteFrame(wsOpBinary, []byte{tvActionKeyboard})
 			}
 		default:
@@ -270,6 +278,10 @@ func (s *Server) serveStatusPage(w http.ResponseWriter, r *http.Request) {
 		packetsLabel, s.packets.Load(), uptimeLabel, time.Since(s.startedAt).Round(time.Second))
 }
 
+func isVoiceOpcode(op byte) bool {
+	return op == msgVoiceStart || op == msgVoicePCM || op == msgVoiceStop || op == msgVoiceKey
+}
+
 func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Upgrade") == "" {
 		s.serveStatusPage(w, r)
@@ -282,22 +294,37 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer ws.Close()
-	s.activeMu.Lock()
-	s.activeTV = r.RemoteAddr
-	s.activeMu.Unlock()
-	defer func() {
+
+	voiceRole := strings.EqualFold(r.URL.Query().Get("role"), "voice")
+	var usedPointer bool
+	var usedVoice bool
+	if !voiceRole {
 		s.activeMu.Lock()
-		if s.activeTV == r.RemoteAddr {
-			s.activeTV = ""
-		}
+		s.activeTV = r.RemoteAddr
 		s.activeMu.Unlock()
-		// Ensure no mouse button remains stuck down if the TV disconnects mid-click.
-		_ = s.bridge.MouseButton(btnLeft, false)
-		_ = s.bridge.MouseButton(btnRight, false)
-		_ = s.bridge.MouseButton(btnMiddle, false)
+		log.Printf("TV connected: %s", r.RemoteAddr)
+		s.resetAbsoluteTracking()
+	} else {
+		log.Printf("Voice WS connected: %s", r.RemoteAddr)
+	}
+	defer func() {
+		if usedVoice && s.voice != nil {
+			s.voice.OnWSDisconnect(ws)
+		}
+		if !voiceRole && (usedPointer || !usedVoice) {
+			s.activeMu.Lock()
+			if s.activeTV == r.RemoteAddr {
+				s.activeTV = ""
+			}
+			s.activeMu.Unlock()
+			// Ensure no mouse button remains stuck down if the TV disconnects mid-click.
+			if s.bridge != nil {
+				_ = s.bridge.MouseButton(btnLeft, false)
+				_ = s.bridge.MouseButton(btnRight, false)
+				_ = s.bridge.MouseButton(btnMiddle, false)
+			}
+		}
 	}()
-	log.Printf("TV connected: %s", r.RemoteAddr)
-	s.resetAbsoluteTracking()
 
 	stopPing := make(chan struct{})
 	defer close(stopPing)
@@ -319,7 +346,9 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 	for {
 		op, payload, err := ws.ReadMessage(45 * time.Second)
 		if err != nil {
-			if err != io.EOF {
+			if voiceRole {
+				log.Printf("Voice WS disconnected (%s)", r.RemoteAddr)
+			} else if err != io.EOF {
 				log.Printf("TV disconnected (%s): %v", r.RemoteAddr, err)
 			} else {
 				log.Printf("TV disconnected (%s)", r.RemoteAddr)
@@ -327,6 +356,13 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if op == wsOpBinary {
+			if len(payload) > 0 {
+				if isVoiceOpcode(payload[0]) {
+					usedVoice = true
+				} else {
+					usedPointer = true
+				}
+			}
 			s.handlePacket(ws, payload)
 		}
 	}
@@ -355,10 +391,40 @@ func watchExecutableDeletion(httpSrv *http.Server) {
 	}()
 }
 
+func (s *Server) handleAPIStatus(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodOptions {
+		withCORS(w)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	s.activeMu.RLock()
+	tv := s.activeTV
+	s.activeMu.RUnlock()
+
+	vs := s.voice.Status()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":             true,
+		"addr":           s.listenAddr,
+		"tv":             tv,
+		"packets":        s.packets.Load(),
+		"unicodePaste":   s.clipURL != "",
+		"voiceSupported": vs.Supported,
+		"voicePaired":    vs.Paired,
+		"voiceActive":    vs.Active,
+		"voiceStream":    vs.Connected,
+		"voiceBytes":     vs.AudioBytes,
+		"voiceError":     vs.LastError,
+	})
+}
+
 func main() {
 	addr := flag.String("addr", ":41230", "WebSocket listen address")
 	clipURL := flag.String("clip-url", "", "Optional local HTTP URL for non-ASCII clipboard text injection")
 	watchExe := flag.Bool("watch-exe", false, "Exit automatically when the binary is deleted (e.g. APK uninstalled)")
+	voiceEnabled := flag.Bool("voice", true, "Enable Android TV voice bridge and Polo pairing")
+	certDir := flag.String("cert-dir", "/data/local/tmp", "Directory to store AtvRemoteService pairing certificate")
+	atvAddr := flag.String("atv", "", "Optional fixed AtvRemoteService control address (host:6466)")
+	pairAddr := flag.String("pair", "", "Optional fixed AtvRemoteService pairing address (host:6467)")
 	flag.Parse()
 
 	bridge, err := NewUInputBridge()
@@ -367,8 +433,19 @@ func main() {
 	}
 	defer bridge.Close()
 
+	var voiceCtrl *VoiceController
+	if *voiceEnabled {
+		voiceCtrl = NewVoiceController(*certDir, *atvAddr, *pairAddr)
+		if err := voiceCtrl.Init(); err != nil {
+			log.Printf("voice init failed (continuing input-only): %v", err)
+		} else {
+			defer voiceCtrl.Close()
+		}
+	}
+
 	srv := &Server{
 		bridge:     bridge,
+		voice:      voiceCtrl,
 		clipURL:    strings.TrimSpace(*clipURL),
 		httpClient: &http.Client{Timeout: 500 * time.Millisecond},
 		listenAddr: *addr,
@@ -377,15 +454,18 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", srv.serveWS)
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+		withCORS(w)
 		_, _ = fmt.Fprintln(w, "ok")
 	})
-	mux.HandleFunc("/api/status", func(w http.ResponseWriter, r *http.Request) {
-		srv.activeMu.RLock()
-		tv := srv.activeTV
-		srv.activeMu.RUnlock()
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = fmt.Fprintf(w, `{"ok":true,"addr":%q,"tv":%q,"packets":%d,"unicodePaste":%t}`,
-			srv.listenAddr, tv, srv.packets.Load(), srv.clipURL != "")
+	mux.HandleFunc("/api/status", srv.handleAPIStatus)
+	mux.HandleFunc("/voice/status", func(w http.ResponseWriter, r *http.Request) {
+		srv.voice.HandleStatus(w, r)
+	})
+	mux.HandleFunc("/pair/start", func(w http.ResponseWriter, r *http.Request) {
+		srv.voice.HandlePairStart(w, r)
+	})
+	mux.HandleFunc("/pair/pin", func(w http.ResponseWriter, r *http.Request) {
+		srv.voice.HandlePairPin(w, r)
 	})
 
 	httpSrv := &http.Server{
@@ -402,6 +482,9 @@ func main() {
 		signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 		<-sigCh
 		log.Printf("shutting down")
+		if voiceCtrl != nil {
+			voiceCtrl.Close()
+		}
 		_ = httpSrv.Close()
 	}()
 
