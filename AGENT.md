@@ -43,3 +43,18 @@ Operational notes, LG webOS 5.5 behavior, and debugging lessons verified directl
   - Note: `service.js` already receives `HDMI 3` transitions in `~0.18s` via SSAP.
 - **`luna-send` over SSH:** Non-interactive `luna-send -n 1 ...` calls need `</dev/null` (or open stdin briefly) to avoid premature `LS_SOCK Broken pipe (32)` before receiving replies. Use BusyBox-compatible `ps` without BSD flags (`ps w` fails on BusyBox). Pre-existing `org.webosbrew.inputhook.service` crash-loops on TV logs are unrelated to Magic Remote Bridge.
 - **Android Daemon (`android-daemon/main.go`):** WebSocket server on `:41230` sends WS `Ping` every `15s` with a `45s` `ReadMessage` idle timeout; keeping the overlay WebSocket open while paused across TV system overlays avoids spurious Android TV disconnected UI states.
+
+---
+
+## 4. Unified Voice Bridge (`voice-daemon.js` + `voice_atv.go`)
+
+- **Single Port `:41230` & Connection Isolation:**
+  - `voice-daemon.js` connects over WebSocket to `ws://<androidIp>:41230/?role=voice` only for the duration of a mic hold (`0x10` VOICE_START, `0x11` VOICE_PCM `16 kHz s16le mono`, `0x12` VOICE_STOP).
+  - `serveWS` in `android-daemon/main.go` isolates `?role=voice` (and voice-only sockets) so closing the temporary voice socket never overwrites `activeTV` or releases pointer buttons of the active HDMI overlay WS.
+- **LG TV Voice Capture & Default Input Switch:**
+  - Root-elevated `com.magicremote.bridge.service` runs `voice-start.sh` -> `voice-loop.sh` -> `voice-daemon.js`, bind-mounting `voiceconductor-stub` over `/usr/sbin/voiceconductor` and claiming `com.webos.service.voiceconductor` on PalmBus.
+  - On `setInputEvent` `down`, `ensureAndroidInputActive()` queries `luna://com.webos.applicationManager/getForegroundAppInfo` and immediately calls `applicationManager/launch { id: inputAppId }` if the foreground app is neither `inputAppId` nor `com.magicremote.bridge`.
+  - Audio capture uses `luna://com.webos.service.voiceinput/startStreaming` (`{ keyType: "thinQtv", subscribe: true, deviceType: "remote" }`), reading decoded PCM from `/tmp/voiceinput_remote1.soc`. In `/usr/sbin/voiceinput`, remote voice data arrives over Bluetooth HID (`/dev/hidraw*`, decoded via `CSbcInterpreter::decode`); calling `startStreaming` while the remote is idle without pressing the physical Mic button fails with `errorCode: "2000" ("fail to find voice device")`.
+- **Android TV `AtvRemoteService` & Mic Arbitration:**
+  - `android-daemon/voice_atv.go` configures loopback SNAT (`10.254.254.2` via `iptables`) to talk to `AtvRemoteService` on TLS `:6466`, supports one-time Polo 4-hex PIN pairing (`:6467`) via APK UI / `/pair/start` + `/pair/pin`, and stores the client cert in `/data/local/tmp/atv_voice_cert.pem`.
+  - After `VOICE_STOP`, `scheduleIdleRelease(2500ms)` disconnects from `AtvRemoteService` and restarts `com.google.android.tv.remote.service` if `dumpsys media.audio_policy` shows a stale `Audio Policy Mix 1` / submix capture latch, keeping USB/built-in mics free.
