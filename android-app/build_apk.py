@@ -118,8 +118,8 @@ def build_apk() -> str:
         "--java", gen_dir,
         "--min-sdk-version", "24",
         "--target-sdk-version", "34",
-        "--version-code", "4",
-        "--version-name", "0.0.4",
+        "--version-code", "5",
+        "--version-name", "0.0.5",
         "-o", base_apk,
         res_zip,
     ])
